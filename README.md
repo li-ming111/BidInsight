@@ -120,9 +120,15 @@ docker compose up -d mysql redis minio milvus rabbitmq
 
 ```bash
 cd python-ai
-cp .env.example .env
-pip install -e .
+pip install -r requirements.txt
 uvicorn app.main:app --port 8000 --reload
+```
+
+另开终端启动审查 Worker（消费 RabbitMQ，回调 Java）：
+
+```bash
+cd python-ai
+python -m app.worker
 ```
 
 Swagger: http://localhost:8000/docs
@@ -135,6 +141,15 @@ mvn spring-boot:run -pl bidguard-business -am
 ```
 
 Swagger: http://localhost:8080/swagger-ui.html
+
+### 5. 一键演示
+
+```bash
+python scripts/gen_sample.py   # 生成样例标书 PDF
+bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 问题清单
+```
+
+完整说明见 [docs/demo.md](docs/demo.md)。
 
 ## 接口一览
 
@@ -149,6 +164,7 @@ Swagger: http://localhost:8080/swagger-ui.html
 | POST | `/api/projects/{id}/review` | 发起审查 |
 | GET | `/api/review-tasks/{id}` | 任务状态 |
 | GET | `/api/review-tasks/{id}/issues` | 问题清单 |
+| GET | `/api/review-tasks/{id}/stream` | 审查进度（SSE） |
 | GET | `/api/review-tasks/{id}/report` | 下载报告 |
 | POST | `/api/chat/stream` | 报告问答（SSE） |
 
@@ -160,6 +176,7 @@ Swagger: http://localhost:8080/swagger-ui.html
 | POST | `/v1/review` | 规则审查 |
 | POST | `/v1/retrieve` | 检索 |
 | POST | `/v1/chat/stream` | RAG 问答 |
+| POST | `/v1/report` | 生成 Word 报告 |
 | GET | `/health` | 健康检查 |
 
 ## 数据库（11 张表）
