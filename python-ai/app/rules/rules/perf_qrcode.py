@@ -5,7 +5,7 @@ from app.schemas import ParseResult, ReviewIssue
 CHAPTER_KEYWORD = "业绩"
 
 
-def _has_qrcode(image_bytes: bytes) -> bool:
+def has_qrcode(image_bytes: bytes) -> bool:
     try:
         import cv2
 
@@ -26,7 +26,7 @@ def check(doc: ParseResult, config: dict) -> list[ReviewIssue]:
             continue
         end = doc.chapters[i + 1].page_no if i + 1 < len(doc.chapters) else doc.page_count + 1
         pages = [p for p in doc.pages if ch.page_no <= p.page_no < end]
-        if not any(_has_qrcode(img) for p in pages for img in p.images):
+        if not any(has_qrcode(img) for p in pages for img in p.images):
             issues.append(ReviewIssue(
                 rule_code="PERF_QRCODE",
                 severity=1,
