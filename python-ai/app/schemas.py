@@ -72,6 +72,7 @@ class RuleConfig(BaseModel):
 class ReviewReq(BaseModel):
     document_id: int
     rule_codes: list[str] = Field(default_factory=list)
+    rules: list[RuleConfig] = Field(default_factory=list)
 
 
 class ReviewIssue(BaseModel):

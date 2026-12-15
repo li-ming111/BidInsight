@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.api.parse import router as parse_router
+from app.api.review import router as review_router
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -14,3 +15,4 @@ def health() -> dict:
 
 
 app.include_router(parse_router)
+app.include_router(review_router)
