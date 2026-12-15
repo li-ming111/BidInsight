@@ -1,0 +1,25 @@
+# Java
+java-service/target/
+*.class
+*.log
+
+# Python
+python-ai/.venv/
+python-ai/__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+python-ai/.env
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 演示产物
+demo-output/
+*.docx
+*.pdf
+!docs/**/*.pdf
