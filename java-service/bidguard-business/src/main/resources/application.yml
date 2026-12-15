@@ -30,13 +30,6 @@ spring:
     time-zone: Asia/Shanghai
     serialization:
       write-dates-as-timestamps: false
-  ai:
-    openai:
-      api-key: ${OPENAI_API_KEY:sk-bidguard-demo}
-      base-url: ${OPENAI_BASE_URL:https://api.deepseek.com}
-      chat:
-        options:
-          model: ${LLM_MODEL:deepseek-chat}
 
 mybatis-plus:
   configuration:

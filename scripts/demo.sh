@@ -81,3 +81,36 @@ print(f'共 {len(data)} 个问题：{summary}')
 for issue in data:
     print(f\"  [{names[issue['severity']]}] {issue['ruleCode']} 第 {issue['pageNo']} 页 - {issue['content']}\")
 "
+
+echo "==> 下载 Word 报告"
+curl -sf "$BASE/api/review-tasks/$TASK_ID/report" -H "Authorization: Bearer $TOKEN" -o "$TMP/report.docx"
+"$PY" - "$TMP/report.docx" <<'PYEOF'
+import sys
+from docx import Document
+doc = Document(sys.argv[1])
+print(f"    报告已生成：{len(doc.paragraphs)} 段落 / {len(doc.tables[0].rows) - 1} 条问题")
+PYEOF
+
+echo "==> 报告问答（SSE）"
+"$PY" - "$TMP" <<'PYEOF'
+import json, os, sys
+tmp = sys.argv[1]
+with open(os.path.join(tmp, "session.json"), "w", encoding="utf-8") as f:
+    json.dump({"title": "演示问答"}, f, ensure_ascii=False)
+with open(os.path.join(tmp, "chat.json"), "w", encoding="utf-8") as f:
+    json.dump({"question": "投标有效期要求多少天"}, f, ensure_ascii=False)
+PYEOF
+SESSION_ID=$(curl -sf -X POST "$BASE/api/chat/sessions" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' --data-binary @"$TMP/session.json" | jget "['data']")
+"$PY" - "$TMP" "$SESSION_ID" <<'PYEOF'
+import json, os, sys
+tmp, session_id = sys.argv[1], int(sys.argv[2])
+path = os.path.join(tmp, "chat.json")
+with open(path, encoding="utf-8") as f:
+    data = json.load(f)
+data["sessionId"] = session_id
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(data, f, ensure_ascii=False)
+PYEOF
+curl -sfN -X POST "$BASE/api/chat/stream" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' --data-binary @"$TMP/chat.json" | grep -E '^event:' | sort | uniq -c

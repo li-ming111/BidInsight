@@ -201,17 +201,17 @@ Agent 规则：
 
 ### 4.1 模型接入
 
-- **做什么**：统一 ChatModel / EmbeddingModel 接口，支持 DeepSeek / 通义 / Ollama 切换
-- **怎么做**：Spring AI `ChatClient` + `application.yml` 配置；Python 侧用 LangChain `ChatOpenAI` 兼容 OpenAI 协议
-- **降级**：Resilience4j 熔断，主模型挂了切备用
+- **做什么**：统一 LLM 调用入口，支持 DeepSeek / 通义 / Ollama 切换
+- **怎么做**：Python 侧走 OpenAI 兼容协议（`OPENAI_BASE_URL` + `LLM_MODEL` 可配）；未配置 `OPENAI_API_KEY` 时自动降级为模板回答，保证离线可演示
+- **降级**：LLM 调用异常时回落模板回答，不阻塞主链路
 
 ### 4.2 对话（SSE + 记忆）
 
 - **做什么**：报告问答，多轮，带引用
 - **怎么做**：
   - 前端 POST `/api/chat/stream`，Java 转发 Python `/v1/chat/stream`
-  - Python 用 LangChain 流式生成，逐 token 吐 SSE
-  - 历史存 Redis（会话窗口，最近 10 轮）
+  - Python 生成完整回答后按 40 字分片推送 SSE（`context` / `answer` / `done` 三类事件）
+  - 问答消息由 Java 落库（`chat_session` / `chat_message`），回答完成时写入引用
   - 每条回答带 `citations`（页码 + 章节 + 片段）
 - **为什么 SSE 不用 WebSocket**：单向推送够用，SSE 更轻、自动重连
 
@@ -220,9 +220,9 @@ Agent 规则：
 - **做什么**：法规库 + 历史标书检索，给修改建议
 - **怎么做**：
   1. **切分**：按章节切（保留页码、章节标题元数据），不是固定 1000 字
-  2. **Embedding**：bge-m3（中文强）
-  3. **混合检索**：向量（Milvus）+ BM25（关键词），两路召回合并
-  4. **Rerank**：bge-reranker 重排，取 Top-5
+  2. **Embedding**：字符/词 n-gram 哈希到 256 维（无模型依赖，接口与 bge-m3 一致可替换）
+  3. **混合检索**：向量余弦 + BM25 关键词，两路加权召回（内存索引）
+  4. **Rerank**：去重后取 Top-5
   5. **引用**：每条结果带页码，回答时标注
 - **为什么混合检索**：纯向量对「条款编号」「专有名词」不敏感，BM25 补足
 
@@ -261,7 +261,7 @@ Agent 规则：
 | 写库 | 只有 Java 写 | 数据一致 | Python 要回调 |
 | 长任务 | RabbitMQ | 削峰、重试、解耦 | 多一个中间件 |
 | 状态机 | `review_task.status` | 可追踪、可重试 | 要幂等 |
-| 向量库 | Milvus | 性能好、规模大 | 部署重（可换 pgvector） |
+| 向量索引 | 内存（演示规模） | 零依赖、启动快 | 单进程、重启丢索引（可换 Milvus/pgvector） |
 | 规则引擎 | 硬编码 + 配置表 | 简单够用 | 不如 Drools 灵活 |
 | 前端 | 先不做 | 聚焦后端 | 演示靠 Swagger |
 | SSE | 不用 WebSocket | 单向够用、更轻 | 不支持双向 |

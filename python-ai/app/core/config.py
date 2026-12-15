@@ -10,9 +10,6 @@ class Settings(BaseSettings):
     java_callback_url: str = "http://localhost:8080"
     internal_secret: str = "bidguard-internal-secret"
 
-    milvus_uri: str = "http://localhost:19530"
-    milvus_collection: str = "bidguard_chunks"
-
     minio_endpoint: str = "http://localhost:9000"
     minio_access_key: str = "minioadmin"
     minio_secret_key: str = "minioadmin"

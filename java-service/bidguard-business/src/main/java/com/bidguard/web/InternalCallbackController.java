@@ -5,6 +5,7 @@ import com.bidguard.common.BizException;
 import com.bidguard.common.Result;
 import com.bidguard.review.ReviewService;
 import com.bidguard.review.dto.InternalCallbackReq;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,7 +45,13 @@ public class InternalCallbackController {
         if (!hmacSigner.verify(token, body, timestamp, Instant.now().getEpochSecond(), MAX_SKEW_SECONDS)) {
             throw BizException.unauthorized("内部签名校验失败");
         }
-        reviewService.handleCallback(taskId, objectMapper.readValue(body, InternalCallbackReq.class));
+        InternalCallbackReq req;
+        try {
+            req = objectMapper.readValue(body, InternalCallbackReq.class);
+        } catch (JsonProcessingException e) {
+            throw BizException.badRequest("回调报文格式错误");
+        }
+        reviewService.handleCallback(taskId, req);
         return Result.ok(null);
     }
 }

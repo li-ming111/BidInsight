@@ -30,18 +30,10 @@
         <mybatis-plus.version>3.5.12</mybatis-plus.version>
         <jjwt.version>0.12.5</jjwt.version>
         <minio.version>8.5.14</minio.version>
-        <spring-ai.version>1.0.0</spring-ai.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
-            <dependency>
-                <groupId>org.springframework.ai</groupId>
-                <artifactId>spring-ai-bom</artifactId>
-                <version>${spring-ai.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
             <dependency>
                 <groupId>com.bidguard</groupId>
                 <artifactId>bidguard-common</artifactId>

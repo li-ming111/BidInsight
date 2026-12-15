@@ -4,6 +4,7 @@
     taskId, projectId, documentId, fileName, objectPath, presignedUrl, rules[]
 """
 import json
+import logging
 import os
 import tempfile
 import urllib.request
@@ -16,6 +17,8 @@ from app.core.security import sign_headers
 from app.core.store import put_doc
 from app.parser import parse_document
 from app.schemas import RuleConfig
+
+logger = logging.getLogger("bidguard.worker")
 
 
 def _callback(task_id: int, stage: str, progress: int, *, error_message: str | None = None,
@@ -53,6 +56,7 @@ def _download(url: str, file_name: str) -> str:
 
 
 def process_message(message: dict) -> None:
+    """处理单条审查消息；失败时回调 failed。回调本身失败则向上抛出，由消费者重投。"""
     task_id = int(message["taskId"])
     document_id = int(message["documentId"])
     try:
@@ -70,10 +74,12 @@ def process_message(message: dict) -> None:
         result = build_review_graph().invoke({"doc": doc, "rules": rules})
         _callback(task_id, "done", 100, page_count=doc.page_count, issues=result.get("issues", []))
     except Exception as e:
+        logger.exception("审查任务失败: taskId=%s", task_id)
         _callback(task_id, "failed", 0, error_message=str(e)[:1000])
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s - %(message)s")
     settings = get_settings()
     credentials = pika.PlainCredentials(settings.rabbitmq_user, settings.rabbitmq_password)
     connection = pika.BlockingConnection(pika.ConnectionParameters(
@@ -89,13 +95,16 @@ def main() -> None:
     def on_message(ch, method, properties, body: bytes) -> None:
         try:
             process_message(json.loads(body))
-            ch.basic_ack(method.delivery_tag)
-        except Exception as e:
-            print(f"[worker] 消息处理失败: {e}")
-            ch.basic_nack(method.delivery_tag, requeue=False)
+        except Exception:
+            # 失败回调也发不出去（Java 不可达）才走到这里：首次重投，重复失败则丢弃
+            requeue = not method.redelivered
+            logger.exception("消息处理失败，delivery_tag=%s requeue=%s", method.delivery_tag, requeue)
+            ch.basic_nack(method.delivery_tag, requeue=requeue)
+            return
+        ch.basic_ack(method.delivery_tag)
 
     channel.basic_consume(queue=settings.review_queue, on_message_callback=on_message)
-    print(f"[worker] 等待审查任务: {settings.review_queue}")
+    logger.info("等待审查任务: %s", settings.review_queue)
     channel.start_consuming()
 
 

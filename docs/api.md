@@ -127,10 +127,11 @@ public record DocumentResp(
 
 ```java
 public record ReviewStartReq(
-    @NotNull Long documentId,
-    List<String> ruleCodes      // 空 = 全部规则
+    @NotNull Long documentId
 ) {}
 ```
+
+规则参数由服务端从 `rule_config` 表（`enabled=1`）读取，随 MQ 消息下发；未配置时使用代码内默认值。
 
 ### GET /api/review-tasks/{id}
 
@@ -172,27 +173,43 @@ public record ReviewIssueResp(
 
 ## 五、对话（SSE）
 
+### POST /api/chat/sessions
+
+```java
+public record ChatSessionCreateReq(
+    Long projectId,   // 可空
+    String title      // 可空，默认「新对话」
+) {}
+```
+
+返回 `Result<Long>`（sessionId）。
+
 ### POST /api/chat/stream
 
 ```java
 public record ChatReq(
     @NotNull Long sessionId,
-    @NotBlank String question
+    @NotBlank String question,
+    List<ChatMessage> history   // 可空
 ) {}
+
+public record ChatMessage(String role, String content) {}
 ```
 
-SSE 事件格式：
+SSE 事件格式（与 Python 侧一致）：
 
 ```
 event: context
-data: {"citations":[{"pageNo":12,"chapter":"第三章 业绩","snippet":"..."}]}
+data: {"documents":[{"content":"...","page_no":12,"chapter":"第三章 业绩","score":0.83}]}
 
 event: answer
-data: {"content":"第 3 章的业绩证明缺少..."}
+data: {"delta":"第 3 章的业绩证明缺少"}
 
 event: done
-data: {"messageId":1001}
+data: {"citations":[{"page_no":12,"chapter":"第三章 业绩","snippet":"..."}]}
 ```
+
+回答完成后，Java 将 user/assistant 消息写入 `chat_message`（assistant 带 citations）。
 
 ---
 
@@ -220,9 +237,14 @@ class ParseResp(BaseModel):
 ### POST /v1/review
 
 ```python
+class RuleConfig(BaseModel):
+    code: str
+    config: dict = {}
+
 class ReviewReq(BaseModel):
     document_id: int
     rule_codes: list[str] = []
+    rules: list[RuleConfig] = []
 
 class ReviewIssue(BaseModel):
     rule_code: str
@@ -248,6 +270,7 @@ class RetrieveReq(BaseModel):
 class RetrievedDoc(BaseModel):
     content: str
     page_no: int | None = None
+    chapter: str | None = None
     score: float
 
 class RetrieveResp(BaseModel):

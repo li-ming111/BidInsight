@@ -39,11 +39,29 @@ class ChatSseTest {
 
     @Test
     void chat_stream_returns_sse() throws Exception {
+        long sessionId = createSession();
         mvc.perform(post("/api/chat/stream").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"sessionId\":1,\"question\":\"第3章为什么不合格\"}"))
+                .content("{\"sessionId\":" + sessionId + ",\"question\":\"第3章为什么不合格\"}"))
             .andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
+    }
+
+    @Test
+    void chat_stream_rejects_unknown_session() throws Exception {
+        mvc.perform(post("/api/chat/stream").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sessionId\":99999999,\"question\":\"你好\"}"))
+            .andExpect(status().isNotFound());
+    }
+
+    private long createSession() throws Exception {
+        String body = mvc.perform(post("/api/chat/sessions").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"问答测试\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.data")).longValue();
     }
 
     @Test

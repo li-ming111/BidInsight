@@ -5,7 +5,10 @@ import com.bidguard.review.dto.ReviewIssueResp;
 import com.bidguard.review.dto.ReviewStartReq;
 import com.bidguard.review.dto.ReviewTaskResp;
 import jakarta.validation.Valid;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,12 +18,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api")
 @PreAuthorize("isAuthenticated()")
 public class ReviewController {
+    private static final MediaType DOCX =
+        MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+
     private final ReviewService reviewService;
 
     public ReviewController(ReviewService reviewService) {
@@ -45,5 +52,15 @@ public class ReviewController {
     @GetMapping(value = "/review-tasks/{taskId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@PathVariable Long taskId) {
         return reviewService.subscribe(taskId);
+    }
+
+    @GetMapping("/review-tasks/{taskId}/report")
+    public ResponseEntity<byte[]> report(@PathVariable Long taskId) {
+        ReviewService.ReviewReport report = reviewService.report(taskId);
+        return ResponseEntity.ok()
+            .contentType(DOCX)
+            .header(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(report.fileName(), StandardCharsets.UTF_8).build().toString())
+            .body(report.content());
     }
 }

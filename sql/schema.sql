@@ -222,7 +222,7 @@ INSERT INTO rule_config (rule_code, rule_name, rule_type, config_json, severity,
 ('PERF_QRCODE',   '业绩二维码缺失', 3, JSON_OBJECT('required', true), 1, 1),
 ('MIX_BIND',      '商务技术混装',   4, JSON_OBJECT('forbidden', true), 1, 1),
 ('PASSWORD_TIME', '密码时间不符',   5, JSON_OBJECT('maxDaysBeforeDeadline', 30), 2, 1),
-('SIGNATURE',     '签字盖章缺失',   6, JSON_OBJECT('requiredPages', JSON_ARRAY('投标函', '法定代表人授权书')), 2, 1);
+('SIGNATURE',     '签字盖章缺失',   6, JSON_OBJECT('requiredChapters', JSON_ARRAY('投标函', '法定代表人授权书')), 2, 1);
 
 -- 法规知识库（示例，实际导入全文）
 INSERT INTO knowledge_doc (title, doc_type, content, status) VALUES

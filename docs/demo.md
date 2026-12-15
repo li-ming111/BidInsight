@@ -12,10 +12,10 @@
 ## 2. 启动服务
 
 ```bash
-# Python AI 服务
+# Python AI 服务（必须单 worker：解析结果存进程内存）
 cd python-ai
 pip install -r requirements.txt
-uvicorn app.main:app --port 8000
+uvicorn app.main:app --port 8000 --workers 1
 
 # 审查 Worker（消费 MQ，回调 Java）
 cd python-ai
@@ -53,15 +53,18 @@ bash scripts/demo.sh
 ## 4. 报告与问答
 
 ```bash
-# 生成 Word 审查报告（HMAC 内部接口）
-curl -X POST http://localhost:8000/v1/report -H 'Content-Type: application/json' \
-  -H "X-Timestamp: $(date +%s)" -H "X-Internal-Token: <签名>" \
-  -d '{"task_id":1,"project_name":"演示项目","file_name":"标书样例.pdf","issues":[]}' -o report.docx
+# 下载 Word 审查报告（Java 转发 Python 生成，需任务已完成）
+curl http://localhost:8080/api/review-tasks/1/report \
+  -H "Authorization: Bearer <token>" -o report.docx
 
-# 报告问答（SSE，经 Java 转发）
+# 创建会话，再用返回的 sessionId 发起问答（SSE，经 Java 转发）
+curl -X POST http://localhost:8080/api/chat/sessions \
+  -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
+  -d '{"title":"演示问答"}'
+
 curl -N -X POST http://localhost:8080/api/chat/stream \
   -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
-  -d '{"sessionId":1,"question":"投标有效期是多少天"}'
+  -d '{"sessionId":<id>,"question":"投标有效期是多少天"}'
 ```
 
 ## 5. 审查进度推送

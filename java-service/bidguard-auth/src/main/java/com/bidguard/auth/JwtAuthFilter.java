@@ -29,8 +29,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
             token = header.substring(7);
-        } else if (request.getParameter("token") != null) {
-            token = request.getParameter("token");
         }
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {

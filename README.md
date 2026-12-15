@@ -8,17 +8,16 @@
 |---|---|---|
 | Java | Java | 21 |
 | 业务框架 | Spring Boot | 3.5 |
-| AI（Java） | Spring AI | 1.x |
 | ORM | MyBatis-Plus | 3.5.x |
 | 鉴权 | Spring Security + JWT | |
 | Python | Python | 3.12 |
-| AI（Python） | FastAPI + LangChain + LangGraph | 0.3 / 1.x |
+| AI（Python） | FastAPI + LangGraph | 0.115 / 1.x |
+| 检索 | 内存混合检索（Dense 向量 + BM25） | |
 | 数据库 | MySQL 8 | |
 | 缓存 | Redis 7 | |
-| 向量库 | Milvus 2.5 | |
 | 对象存储 | MinIO | |
 | 消息队列 | RabbitMQ | |
-| 文档解析 | PyMuPDF / pdfplumber / python-docx / PaddleOCR | |
+| 文档解析 | PyMuPDF / python-docx / PaddleOCR | |
 
 ## 模块拆分
 
@@ -62,29 +61,30 @@ bidguard/
 │   │   └── src/main/java/com/bidguard/
 │   │       ├── auth/                   # 登录 / JWT / 过滤器 / SecurityConfig
 │   │       └── user/                   # 用户实体与 Mapper
-│   ├── bidguard-ai/                    # AI 编排
+│   ├── bidguard-ai/                    # Java↔Python 边界
 │   │   └── src/main/java/com/bidguard/ai/
-│   │       ├── PythonAiClient.java     # WebClient 调 Python
-│   │       ├── InternalCallbackController.java
-│   │       └── HmacVerifier.java
+│   │       ├── PythonAiClient.java     # WebClient 调 Python（统一 HMAC 签名）
+│   │       ├── HmacSigner.java         # HMAC-SHA256 签名 / 校验
+│   │       ├── AiProperties.java
+│   │       └── AiConfig.java
 │   └── bidguard-business/              # 业务 + 启动模块
 │       └── src/main/
 │           ├── java/com/bidguard/
 │           │   ├── BidGuardApplication.java
 │           │   ├── project/            # 项目 CRUD
 │           │   ├── document/           # 分片上传
-│           │   ├── review/             # 审查任务 + 状态机
-│           │   └── chat/               # SSE 对话
+│           │   ├── review/             # 审查任务 + 状态机 + 报告
+│           │   ├── chat/               # 会话 / 消息 / SSE 对话
+│           │   └── web/                # 内部回调入口（HMAC 校验）
 │           └── resources/application.yml
-├── python-ai/                          # FastAPI + LangChain + LangGraph
+├── python-ai/                          # FastAPI + LangGraph
 │   ├── pyproject.toml
 │   ├── .env.example
 │   ├── app/
 │   │   ├── main.py
-│   │   ├── core/                       # 配置 / LLM 工厂 / HMAC
+│   │   ├── core/                       # 配置 / HMAC / 解析结果存储
 │   │   ├── api/                        # parse / review / retrieve / chat / report
 │   │   ├── agents/                     # 4 个 LangGraph Agent
-│   │   │   ├── base.py
 │   │   │   ├── parse_agent.py
 │   │   │   ├── review_agent.py
 │   │   │   ├── chat_agent.py
@@ -92,7 +92,7 @@ bidguard/
 │   │   │   └── tools.py
 │   │   ├── parser/                     # PyMuPDF / docx / OCR
 │   │   ├── rules/                      # 6 条规则
-│   │   ├── rag/                        # 切分 / embedding / 检索 / 重排
+│   │   ├── rag/                        # 切分 / embedding / 混合检索 / 重排
 │   │   └── worker.py                   # RabbitMQ 消费者
 │   └── tests/
 └── docs/
@@ -113,7 +113,7 @@ mysql -uroot -p < sql/schema.sql
 ### 2. 启动基础设施
 
 ```bash
-docker compose up -d mysql redis minio milvus rabbitmq
+docker compose up -d mysql redis minio rabbitmq
 ```
 
 ### 3. 启动 Python AI 模块
@@ -121,8 +121,10 @@ docker compose up -d mysql redis minio milvus rabbitmq
 ```bash
 cd python-ai
 pip install -r requirements.txt
-uvicorn app.main:app --port 8000 --reload
+uvicorn app.main:app --port 8000 --reload --workers 1
 ```
+
+> 解析结果保存在进程内存（`app/core/store.py`），必须单 worker 运行；多 worker 会因请求落到不同进程而 404。
 
 另开终端启动审查 Worker（消费 RabbitMQ，回调 Java）：
 
@@ -165,8 +167,9 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | GET | `/api/review-tasks/{id}` | 任务状态 |
 | GET | `/api/review-tasks/{id}/issues` | 问题清单 |
 | GET | `/api/review-tasks/{id}/stream` | 审查进度（SSE） |
-| GET | `/api/review-tasks/{id}/report` | 下载报告 |
-| POST | `/api/chat/stream` | 报告问答（SSE） |
+| GET | `/api/review-tasks/{id}/report` | 下载 Word 报告 |
+| POST | `/api/chat/sessions` | 创建对话会话 |
+| POST | `/api/chat/stream` | 报告问答（SSE，自动落库问答消息） |
 
 ### Python AI 模块
 
@@ -193,7 +196,9 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | `rule_config` | 规则配置 |
 | `knowledge_doc` | 知识库文档 |
 | `chat_session` | 对话会话 |
-| `chat_message` | 对话消息 |
+| `chat_message` | 对话消息（SSE 完成后写入问答与引用） |
+
+> 审查规则参数来自 `rule_config` 表（`enabled=1` 的规则随 MQ 消息下发），未配置时使用代码内默认值。
 
 ## 核心链路（只做透这 3 条）
 

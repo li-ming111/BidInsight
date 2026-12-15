@@ -1,20 +1,26 @@
 package com.bidguard.review;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.bidguard.ai.PythonAiClient;
 import com.bidguard.common.BizException;
 import com.bidguard.config.RabbitMQConfig;
 import com.bidguard.document.DocumentService;
 import com.bidguard.document.entity.BidDocument;
 import com.bidguard.document.mapper.DocumentMapper;
 import com.bidguard.project.ProjectService;
+import com.bidguard.project.entity.BidProject;
 import com.bidguard.review.dto.InternalCallbackReq;
 import com.bidguard.review.dto.ReviewIssueResp;
 import com.bidguard.review.dto.ReviewStartReq;
 import com.bidguard.review.dto.ReviewTaskResp;
 import com.bidguard.review.entity.ReviewIssue;
 import com.bidguard.review.entity.ReviewTask;
+import com.bidguard.review.entity.RuleConfig;
 import com.bidguard.review.mapper.ReviewIssueMapper;
 import com.bidguard.review.mapper.ReviewTaskMapper;
+import com.bidguard.review.mapper.RuleConfigMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
 import io.minio.http.Method;
@@ -22,9 +28,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -42,29 +50,35 @@ public class ReviewService {
 
     private final ReviewTaskMapper taskMapper;
     private final ReviewIssueMapper issueMapper;
+    private final RuleConfigMapper ruleConfigMapper;
     private final DocumentMapper documentMapper;
     private final DocumentService documentService;
     private final ProjectService projectService;
     private final RabbitTemplate rabbitTemplate;
     private final MinioClient minioClient;
+    private final PythonAiClient pythonAiClient;
+    private final ObjectMapper objectMapper;
     private final String bucket;
 
-    public ReviewService(ReviewTaskMapper taskMapper, ReviewIssueMapper issueMapper, DocumentMapper documentMapper,
-                         DocumentService documentService, ProjectService projectService,
-                         RabbitTemplate rabbitTemplate, MinioClient minioClient,
-                         @Value("${bidguard.minio.bucket}") String bucket) {
+    public ReviewService(ReviewTaskMapper taskMapper, ReviewIssueMapper issueMapper, RuleConfigMapper ruleConfigMapper,
+                         DocumentMapper documentMapper, DocumentService documentService, ProjectService projectService,
+                         RabbitTemplate rabbitTemplate, MinioClient minioClient, PythonAiClient pythonAiClient,
+                         ObjectMapper objectMapper, @Value("${bidguard.minio.bucket}") String bucket) {
         this.taskMapper = taskMapper;
         this.issueMapper = issueMapper;
+        this.ruleConfigMapper = ruleConfigMapper;
         this.documentMapper = documentMapper;
         this.documentService = documentService;
         this.projectService = projectService;
         this.rabbitTemplate = rabbitTemplate;
         this.minioClient = minioClient;
+        this.pythonAiClient = pythonAiClient;
+        this.objectMapper = objectMapper;
         this.bucket = bucket;
     }
 
     public Long start(Long projectId, ReviewStartReq req) {
-        projectService.requireAccessible(projectId);
+        BidProject project = projectService.requireAccessible(projectId);
         BidDocument doc = documentService.requireDocument(projectId, req.documentId());
         Long running = taskMapper.selectCount(new LambdaQueryWrapper<ReviewTask>()
             .eq(ReviewTask::getDocumentId, req.documentId())
@@ -88,7 +102,7 @@ public class ReviewService {
         message.put("fileName", doc.getFileName());
         message.put("objectPath", doc.getFilePath());
         message.put("presignedUrl", presignedUrl(doc.getFilePath()));
-        message.put("rules", List.of());
+        message.put("rules", enabledRules(project));
         rabbitTemplate.convertAndSend(RabbitMQConfig.REVIEW_EXCHANGE, RabbitMQConfig.REVIEW_ROUTING_KEY, message);
         log.info("审查任务已创建: taskId={}, documentId={}", task.getId(), doc.getId());
         return task.getId();
@@ -111,6 +125,40 @@ public class ReviewService {
             .map(i -> new ReviewIssueResp(i.getId(), i.getRuleCode(), i.getSeverity(), i.getChapter(),
                 i.getPageNo(), i.getContent(), i.getSuggestion(), i.getLegalBasis()))
             .toList();
+    }
+
+    public ReviewReport report(Long taskId) {
+        ReviewTask task = requireTask(taskId);
+        if (task.getStatus() == null || task.getStatus() != 3) {
+            throw BizException.conflict("审查尚未完成，无法生成报告");
+        }
+        BidProject project = projectService.requireAccessible(task.getProjectId());
+        BidDocument doc = documentMapper.selectById(task.getDocumentId());
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("task_id", taskId);
+        payload.put("project_name", project.getProjectName());
+        payload.put("file_name", doc == null ? null : doc.getFileName());
+        payload.put("issues", issues(taskId).stream().map(i -> {
+            Map<String, Object> item = new HashMap<>();
+            item.put("rule_code", i.ruleCode());
+            item.put("severity", i.severity());
+            item.put("chapter", i.chapter());
+            item.put("page_no", i.pageNo());
+            item.put("content", i.content());
+            item.put("suggestion", i.suggestion());
+            item.put("legal_basis", i.legalBasis());
+            return item;
+        }).toList());
+        byte[] content;
+        try {
+            content = pythonAiClient.report(payload).block(Duration.ofSeconds(30));
+        } catch (WebClientResponseException e) {
+            throw BizException.internal("报告生成失败: HTTP " + e.getStatusCode().value());
+        }
+        if (content == null || content.length == 0) {
+            throw BizException.internal("报告生成失败: 返回内容为空");
+        }
+        return new ReviewReport("review-report-" + taskId + ".docx", content);
     }
 
     public void handleCallback(Long taskId, InternalCallbackReq req) {
@@ -205,6 +253,35 @@ public class ReviewService {
         return payload;
     }
 
+    private List<Map<String, Object>> enabledRules(BidProject project) {
+        List<RuleConfig> configs = ruleConfigMapper.selectList(new LambdaQueryWrapper<RuleConfig>()
+            .eq(RuleConfig::getEnabled, 1)
+            .orderByAsc(RuleConfig::getRuleType));
+        return configs.stream().map(config -> {
+            Map<String, Object> rule = new HashMap<>();
+            rule.put("code", config.getRuleCode());
+            Map<String, Object> params = parseConfig(config.getConfigJson());
+            if ("PASSWORD_TIME".equals(config.getRuleCode()) && project.getBidDeadline() != null) {
+                params.put("deadline", project.getBidDeadline().toString());
+            }
+            rule.put("config", params);
+            return rule;
+        }).toList();
+    }
+
+    private Map<String, Object> parseConfig(String json) {
+        if (json == null || json.isBlank()) {
+            return new HashMap<>();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
+            });
+        } catch (Exception e) {
+            log.warn("规则配置解析失败，使用默认参数: {}", e.getMessage());
+            return new HashMap<>();
+        }
+    }
+
     private void syncDocument(Long documentId, Integer pageCount) {
         BidDocument doc = new BidDocument();
         doc.setId(documentId);
@@ -244,5 +321,8 @@ public class ReviewService {
         } catch (Exception e) {
             throw BizException.internal("生成文件下载地址失败: " + e.getMessage());
         }
+    }
+
+    public record ReviewReport(String fileName, byte[] content) {
     }
 }

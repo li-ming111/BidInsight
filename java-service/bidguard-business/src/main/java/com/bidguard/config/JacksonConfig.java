@@ -17,14 +17,13 @@ import java.time.format.DateTimeParseException;
 
 @Configuration
 public class JacksonConfig {
-    private static final DateTimeFormatter OUT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final DateTimeFormatter SPACE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter DATETIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     @Bean
     public Module localDateTimeModule() {
         SimpleModule module = new SimpleModule();
-        module.addSerializer(LocalDateTime.class, new LocalDateTimeSerializer(OUT));
+        module.addSerializer(LocalDateTime.class, new LocalDateTimeSerializer(DATETIME));
         module.addDeserializer(LocalDateTime.class, new FlexibleLocalDateTimeDeserializer());
         return module;
     }
@@ -43,7 +42,7 @@ public class JacksonConfig {
                 // try other formats
             }
             try {
-                return LocalDateTime.parse(v, SPACE);
+                return LocalDateTime.parse(v, DATETIME);
             } catch (DateTimeParseException ignored) {
                 // try date only
             }
