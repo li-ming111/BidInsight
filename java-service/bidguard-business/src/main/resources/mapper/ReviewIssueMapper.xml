@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bidguard.review.mapper.ReviewIssueMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO review_issue (task_id, rule_code, severity, chapter, page_no, content, suggestion, legal_basis)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.taskId}, #{item.ruleCode}, #{item.severity}, #{item.chapter}, #{item.pageNo},
+             #{item.content}, #{item.suggestion}, #{item.legalBasis})
+        </foreach>
+    </insert>
+</mapper>

@@ -188,17 +188,19 @@ public class ReviewService {
             List<InternalCallbackReq.InternalIssue> issues =
                 req.issues() == null ? List.of() : req.issues();
             issueMapper.delete(new LambdaQueryWrapper<ReviewIssue>().eq(ReviewIssue::getTaskId, taskId));
-            for (InternalCallbackReq.InternalIssue item : issues) {
-                ReviewIssue issue = new ReviewIssue();
-                issue.setTaskId(taskId);
-                issue.setRuleCode(item.ruleCode());
-                issue.setSeverity(item.severity());
-                issue.setChapter(item.chapter());
-                issue.setPageNo(item.pageNo());
-                issue.setContent(item.content());
-                issue.setSuggestion(item.suggestion());
-                issue.setLegalBasis(item.legalBasis());
-                issueMapper.insert(issue);
+            if (!issues.isEmpty()) {
+                issueMapper.insertBatch(issues.stream().map(item -> {
+                    ReviewIssue issue = new ReviewIssue();
+                    issue.setTaskId(taskId);
+                    issue.setRuleCode(item.ruleCode());
+                    issue.setSeverity(item.severity());
+                    issue.setChapter(item.chapter());
+                    issue.setPageNo(item.pageNo());
+                    issue.setContent(item.content());
+                    issue.setSuggestion(item.suggestion());
+                    issue.setLegalBasis(item.legalBasis());
+                    return issue;
+                }).toList());
             }
             update.setIssueCount(issues.size());
             update.setFatalCount((int) issues.stream()
