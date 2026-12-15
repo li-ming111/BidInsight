@@ -1,4 +1,4 @@
-# 标智审 BidGuard — 项目讲解稿
+# BidInsight 标勘智审 — 项目讲解稿
 
 > 用途：面试自述、项目复盘、简历对齐。所有数字与实现均可在代码中验证。
 
@@ -74,7 +74,7 @@
 
 ## 简历 Bullet（可直接用）
 
-> 标智审 BidGuard｜Java + Python 投标文件智能审查平台
+> BidInsight 标勘智审｜Java + Python 投标文件智能审查平台
 > - 设计 Java 4 模块（common/auth/ai/business）与 Python 4 Agent（解析/审查/问答/报告）双端架构，依赖单向、Java 唯一写库，Python 无状态可水平扩容；
 > - 实现 HMAC-SHA256 内部鉴权（时间窗防重放）与审查状态机（只进不退 + 终态短路 + 进度单调），回调幂等由集成测试覆盖；
 > - 基于 RabbitMQ 异步化长任务，SSE 实时推送审查进度；实现分片上传、哈希秒传与断点续传；
