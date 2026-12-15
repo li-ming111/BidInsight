@@ -71,7 +71,31 @@
 
 拆开后通过 **REST + SSE + MQ** 通信，各自独立部署、独立扩容。
 
-### 3.2 职责边界（谁管什么）
+### 3.2 模块拆分（4 个 Java 模块 + 4 个 Agent 模块）
+
+**Java 侧：Maven 多模块，4 个**
+
+| 模块 | 职责 | 依赖 |
+|---|---|---|
+| bidguard-common | Result / PageResp / 异常 / 常量 / HMAC 工具 | 无 |
+| bidguard-auth | 登录、JWT、Spring Security、用户 | common |
+| bidguard-ai | 调 Python 客户端（REST/SSE）、内部回调接收、报告下载 | common |
+| bidguard-business | 项目、文档、分片上传、审查任务、规则配置、SSE（启动模块） | common、auth、ai |
+
+依赖方向：`business → auth → common`，`business → ai → common`；common 不依赖任何模块，避免循环依赖。
+
+**Python 侧：LangGraph Agent，4 个**
+
+| Agent | 职责 | 输入 → 输出 |
+|---|---|---|
+| parse_agent | 文档解析：PDF/Word/OCR 兜底 | 文件 → 章节树 + 页码 |
+| review_agent | 6 条硬规则 + LLM 语义审查 | 章节树 → 问题清单 |
+| chat_agent | RAG 混合检索 + 引用页码的问答 | 问题 → 回答 + 引用 |
+| report_agent | 汇总问题生成 Word 报告 | 问题清单 → .docx |
+
+公共层：`core/`（配置、LLM 工厂、HMAC）、`parser/`（PyMuPDF/docx/OCR）、`rules/`（6 条规则函数）、`rag/`（切分/embedding/检索/重排）。每个 Agent 是一个独立的 LangGraph StateGraph，可单独调用、单独测试。
+
+### 3.3 职责边界（谁管什么）
 
 | 能力 | Java 主服务 | Python AI 模块 |
 |---|---|---|
@@ -89,7 +113,7 @@
 
 **核心原则**：**只有 Java 写数据库**。Python 是无状态计算 worker，算完回调 Java，由 Java 落库。这样数据一致性只有一处，不会出现「两边都写、状态对不上」。
 
-### 3.3 通信方式（同步 vs 异步）
+### 3.4 通信方式（同步 vs 异步）
 
 | 场景 | 方式 | 为什么 |
 |---|---|---|
@@ -98,7 +122,7 @@
 | 文档解析（长） | Java 发 MQ → Python 消费 → 回调 Java | 几分钟，不能同步等 |
 | 规则审查（长） | 同上 | 几分钟 |
 
-### 3.4 一次审查的完整时序
+### 3.5 一次审查的完整时序
 
 ```
 前端          Java主服务         RabbitMQ       Python AI         MinIO/MySQL
@@ -128,7 +152,7 @@
  |<--SSE流式-----|<--流式返回---------------------|                 |
 ```
 
-### 3.5 状态机
+### 3.6 状态机
 
 ```
          ┌──────────┐
@@ -152,7 +176,7 @@
 
 **幂等**：Python 回调带 `task_id`，Java 按 `task_id + 当前状态` 判断——已完成的任务重复回调直接忽略。
 
-### 3.6 SSE 进度推送
+### 3.7 SSE 进度推送
 
 - 前端订阅 `GET /api/review-tasks/{id}/stream`
 - Java 用 `SseEmitter` 持有连接
@@ -190,16 +214,18 @@
   5. **引用**：每条结果带页码，回答时标注
 - **为什么混合检索**：纯向量对「条款编号」「专有名词」不敏感，BM25 补足
 
-### 4.4 工具调用（Agent）
+### 4.4 4 个 Agent（LangGraph）
 
-- **做什么**：LangGraph 编排「解析 → 规则 → 检索 → 生成」
-- **怎么做**：
-  - 节点 1：解析文档（页码/章节/表格）
-  - 节点 2：跑 6 条规则（硬规则，不靠 LLM）
-  - 节点 3：RAG 检索法规（软知识）
-  - 节点 4：LLM 生成问题描述 + 建议
-  - 工具：`get_page_text(page)`、`count_words(chapter)`、`check_qrcode(page)`、`query_qualification(company)`
+| Agent | 图节点 | 说明 |
+|---|---|---|
+| parse_agent | parse → ocr_fallback → normalize | 扫描件无文本层时 OCR 兜底 |
+| review_agent | hard_rules → llm_semantic → merge_dedup | 硬规则用代码算，LLM 只补语义问题 |
+| chat_agent | rewrite_query → retrieve → generate | 回答带页码引用 |
+| report_agent | group_issues → llm_summary → render_docx | 生成 Word 报告 |
+
+- 工具：`get_page_text(page)`、`count_words(chapter)`、`check_qrcode(page)`、`query_qualification(company)`
 - **为什么规则不靠 LLM**：页数、目录这种硬规则用代码算，准确且可解释；LLM 只负责「说人话」
+- **为什么拆 4 个 Agent 而不是一张大图**：每个 Agent 输入输出不同（文件/章节树/问题/报告），拆开后可单独测试、单独复用；审查链路只串 `parse_agent → review_agent` 两个
 
 ### 4.5 6 条规则怎么实现
 
@@ -219,6 +245,7 @@
 | 决策 | 选择 | 理由 | 代价 |
 |---|---|---|---|
 | 服务拆分 | Java + Python | 各取所长 | 运维复杂 |
+| 模块拆分 | Java 4 模块 + Python 4 Agent | 边界清晰、可单独测试 | 多模块构建稍慢 |
 | 写库 | 只有 Java 写 | 数据一致 | Python 要回调 |
 | 长任务 | RabbitMQ | 削峰、重试、解耦 | 多一个中间件 |
 | 状态机 | `review_task.status` | 可追踪、可重试 | 要幂等 |
@@ -232,6 +259,8 @@
 ## 六、为什么这么设计（面试话术）
 
 - **为什么不用单体？** Java 做 AI 生态弱，Python 做企业业务弱，拆分各取所长
+- **为什么 Java 拆 4 个模块？** common 放通用能力、auth 管认证、ai 管 Python 调用与回调、business 管业务并做启动模块；依赖单向（business → auth/ai → common），改一处不牵动全部
+- **为什么 Python 拆 4 个 Agent？** 解析、审查、问答、报告输入输出不同，各自一张 LangGraph 图，可单独测试；审查链路只串前两个，问答/报告按需调用
 - **为什么 Python 不直接写库？** 服务边界，Java 是唯一写库方，保证一致性
 - **为什么用 MQ？** 长任务削峰、重试、解耦，解析 300 页不能同步等
 - **为什么状态机？** 可追踪、可重试、可观测，出问题知道卡在哪

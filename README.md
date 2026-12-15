@@ -20,6 +20,28 @@
 | 消息队列 | RabbitMQ | |
 | 文档解析 | PyMuPDF / pdfplumber / python-docx / PaddleOCR | |
 
+## 模块拆分
+
+### Java（Maven 多模块，4 个）
+
+| 模块 | 职责 |
+|---|---|
+| bidguard-common | Result / PageResp / 异常 / 常量 / HMAC 工具 |
+| bidguard-auth | 登录 / JWT / Spring Security / 用户 |
+| bidguard-ai | 调 Python 客户端（REST/SSE）/ 内部回调接收 / 报告下载 |
+| bidguard-business | 项目 / 文档 / 审查 / 对话（启动模块） |
+
+依赖方向：`business → auth → common`，`business → ai → common`。
+
+### Python（LangGraph Agent，4 个）
+
+| Agent | 职责 |
+|---|---|
+| parse_agent | 文档 → 章节树 + 页码（扫描件 OCR 兜底） |
+| review_agent | 6 条硬规则 + LLM 语义审查 |
+| chat_agent | RAG 混合检索 + 引用问答 |
+| report_agent | 问题清单 → Word 报告 |
+
 ## 目录结构
 
 ```
@@ -28,83 +50,53 @@ bidguard/
 ├── README.md
 ├── sql/
 │   └── schema.sql                      # 建表 + 初始化数据
-├── java-service/                       # Spring Boot 3.5 + Java 21
-│   ├── pom.xml
-│   └── src/main/
-│       ├── java/com/bidguard/
-│       │   ├── BidGuardApplication.java
-│       │   ├── common/                 # 统一响应、异常、拦截器
-│       │   │   ├── Result.java
-│       │   │   ├── BizException.java
-│       │   │   └── GlobalExceptionHandler.java
-│       │   ├── config/                 # 配置
-│       │   │   ├── SecurityConfig.java
-│       │   │   ├── MybatisPlusConfig.java
-│       │   │   ├── MinioConfig.java
-│       │   │   ├── RabbitMQConfig.java
-│       │   │   └── WebClientConfig.java
-│       │   ├── auth/                   # 鉴权
-│       │   │   ├── AuthController.java
-│       │   │   ├── AuthService.java
-│       │   │   └── JwtUtil.java
-│       │   ├── project/                # 项目
-│       │   │   ├── ProjectController.java
-│       │   │   ├── ProjectService.java
-│       │   │   ├── ProjectMapper.java
-│       │   │   ├── entity/BidProject.java
-│       │   │   └── dto/
-│       │   ├── document/               # 文档（分片上传）
-│       │   │   ├── DocumentController.java
-│       │   │   ├── DocumentService.java
-│       │   │   └── dto/
-│       │   ├── review/                 # 审查
-│       │   │   ├── ReviewController.java
-│       │   │   ├── ReviewService.java
-│       │   │   └── dto/
-│       │   ├── chat/                   # 对话（SSE）
-│       │   │   ├── ChatController.java
-│       │   │   └── ChatService.java
-│       │   └── ai/                     # Python 客户端
-│       │       ├── AiClient.java
-│       │       └── dto/
-│       └── resources/
-│           ├── application.yml
-│           └── mapper/                 # MyBatis XML
+├── java-service/                       # Maven 多模块（4 个）
+│   ├── pom.xml                         # parent
+│   ├── bidguard-common/                # 通用
+│   │   └── src/main/java/com/bidguard/common/
+│   │       ├── Result.java
+│   │       ├── PageResp.java
+│   │       ├── ErrorCode.java
+│   │       └── BizException.java
+│   ├── bidguard-auth/                  # 认证
+│   │   └── src/main/java/com/bidguard/
+│   │       ├── auth/                   # 登录 / JWT / 过滤器 / SecurityConfig
+│   │       └── user/                   # 用户实体与 Mapper
+│   ├── bidguard-ai/                    # AI 编排
+│   │   └── src/main/java/com/bidguard/ai/
+│   │       ├── PythonAiClient.java     # WebClient 调 Python
+│   │       ├── InternalCallbackController.java
+│   │       └── HmacVerifier.java
+│   └── bidguard-business/              # 业务 + 启动模块
+│       └── src/main/
+│           ├── java/com/bidguard/
+│           │   ├── BidGuardApplication.java
+│           │   ├── project/            # 项目 CRUD
+│           │   ├── document/           # 分片上传
+│           │   ├── review/             # 审查任务 + 状态机
+│           │   └── chat/               # SSE 对话
+│           └── resources/application.yml
 ├── python-ai/                          # FastAPI + LangChain + LangGraph
 │   ├── pyproject.toml
 │   ├── .env.example
-│   └── app/
-│       ├── main.py
-│       ├── core/
-│       │   ├── config.py
-│       │   └── security.py             # HMAC 内部鉴权
-│       ├── api/
-│       │   ├── parse.py
-│       │   ├── review.py
-│       │   ├── retrieve.py
-│       │   └── chat.py
-│       ├── parser/                     # 文档解析
-│       │   ├── pdf_parser.py
-│       │   ├── docx_parser.py
-│       │   └── ocr_parser.py
-│       ├── rules/                      # 规则引擎
-│       │   ├── engine.py
-│       │   └── rules/
-│       │       ├── page_limit.py
-│       │       ├── toc_order.py
-│       │       ├── perf_qrcode.py
-│       │       ├── mix_bind.py
-│       │       ├── password_time.py
-│       │       └── signature.py
-│       ├── rag/                        # RAG
-│       │   ├── splitter.py
-│       │   ├── embedding.py
-│       │   ├── retriever.py
-│       │   └── reranker.py
-│       └── agent/                      # LangGraph
-│           ├── graph.py
-│           └── tools.py
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── core/                       # 配置 / LLM 工厂 / HMAC
+│   │   ├── api/                        # parse / review / retrieve / chat / report
+│   │   ├── agents/                     # 4 个 LangGraph Agent
+│   │   │   ├── base.py
+│   │   │   ├── parse_agent.py
+│   │   │   ├── review_agent.py
+│   │   │   ├── chat_agent.py
+│   │   │   ├── report_agent.py
+│   │   │   └── tools.py
+│   │   ├── parser/                     # PyMuPDF / docx / OCR
+│   │   ├── rules/                      # 6 条规则
+│   │   ├── rag/                        # 切分 / embedding / 检索 / 重排
+│   │   └── worker.py                   # RabbitMQ 消费者
+│   └── tests/
 └── docs/
+    ├── design.md
     └── api.md
 ```
 
@@ -139,7 +131,7 @@ Swagger: http://localhost:8000/docs
 
 ```bash
 cd java-service
-mvn spring-boot:run
+mvn spring-boot:run -pl bidguard-business -am
 ```
 
 Swagger: http://localhost:8080/swagger-ui.html
