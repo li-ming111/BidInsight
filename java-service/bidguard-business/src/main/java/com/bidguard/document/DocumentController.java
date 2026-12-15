@@ -8,6 +8,7 @@ import com.bidguard.document.dto.UploadInitReq;
 import com.bidguard.document.dto.UploadInitResp;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,5 +51,11 @@ public class DocumentController {
     @GetMapping
     public Result<List<DocumentResp>> list(@PathVariable Long projectId) {
         return Result.ok(documentService.listByProject(projectId));
+    }
+
+    @DeleteMapping("/{documentId}")
+    public Result<Void> delete(@PathVariable Long projectId, @PathVariable Long documentId) {
+        documentService.delete(projectId, documentId);
+        return Result.ok(null);
     }
 }

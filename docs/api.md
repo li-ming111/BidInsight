@@ -41,6 +41,21 @@ public record UserInfo(
 ) {}
 ```
 
+### GET /api/auth/me
+
+返回当前登录用户 `Result<UserInfo>`。
+
+### PUT /api/auth/password
+
+```java
+public record ChangePasswordReq(
+    @NotBlank String oldPassword,
+    @NotBlank @Size(min = 6, max = 64) String newPassword
+) {}
+```
+
+校验原密码后修改本人密码，返回 `Result<Void>`。
+
 ---
 
 ## 二、项目
@@ -68,6 +83,31 @@ public record ProjectResp(
 ### GET /api/projects?page=1&size=10
 
 返回 `Result<PageResp<ProjectResp>>`
+
+### PUT /api/projects/{id}
+
+```java
+public record ProjectUpdateReq(
+    @NotBlank @Size(max = 200) String projectName,
+    @Size(max = 200) String tenderer,
+    LocalDateTime bidDeadline,
+    @Size(max = 500) String description
+) {}
+```
+
+返回 `Result<ProjectResp>`
+
+### PUT /api/projects/{id}/status
+
+```java
+public record ProjectStatusReq(@NotNull @Min(0) @Max(2) Integer status) {}
+```
+
+返回 `Result<ProjectResp>`
+
+### DELETE /api/projects/{id}
+
+逻辑删除（`deleted=1`），返回 `Result<Void>`
 
 ### GET /api/projects/{id}/stats
 
@@ -132,6 +172,14 @@ public record DocumentResp(
     LocalDateTime createdAt
 ) {}
 ```
+
+### GET /api/projects/{id}/documents
+
+返回 `Result<List<DocumentResp>>`
+
+### DELETE /api/projects/{id}/documents/{documentId}
+
+逻辑删除文档并清理 MinIO 对象，返回 `Result<Void>`
 
 ---
 
@@ -221,6 +269,38 @@ public record ChatSessionCreateReq(
 ```
 
 返回 `Result<Long>`（sessionId）。
+
+### GET /api/chat/sessions?projectId=&page=1&size=10
+
+返回 `Result<PageResp<ChatSessionResp>>`（普通用户仅本人会话，管理员可见全部）
+
+```java
+public record ChatSessionResp(
+    Long id,
+    Long projectId,
+    String title,
+    LocalDateTime createdAt,
+    LocalDateTime updatedAt
+) {}
+```
+
+### GET /api/chat/sessions/{id}/messages
+
+返回 `Result<List<ChatMessageResp>>`（按 id 升序）
+
+```java
+public record ChatMessageResp(
+    Long id,
+    String role,          // user / assistant
+    String content,
+    String citations,     // JSON 字符串，可空
+    LocalDateTime createdAt
+) {}
+```
+
+### DELETE /api/chat/sessions/{id}
+
+删除会话及其消息，返回 `Result<Void>`
 
 ### POST /api/chat/stream
 

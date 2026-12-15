@@ -7,6 +7,7 @@ import com.bidguard.auth.CurrentUser;
 import com.bidguard.common.PageResp;
 import com.bidguard.project.dto.ProjectCreateReq;
 import com.bidguard.project.dto.ProjectResp;
+import com.bidguard.project.dto.ProjectUpdateReq;
 import com.bidguard.project.entity.BidProject;
 import com.bidguard.project.mapper.ProjectMapper;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,32 @@ public class ProjectService {
         project.setCreatedBy(CurrentUser.id());
         projectMapper.insert(project);
         return toResp(projectMapper.selectById(project.getId()));
+    }
+
+    public ProjectResp update(Long projectId, ProjectUpdateReq req) {
+        requireAccessible(projectId);
+        BidProject project = new BidProject();
+        project.setId(projectId);
+        project.setProjectName(req.projectName());
+        project.setTenderer(req.tenderer());
+        project.setBidDeadline(req.bidDeadline());
+        project.setDescription(req.description());
+        projectMapper.updateById(project);
+        return toResp(projectMapper.selectById(projectId));
+    }
+
+    public ProjectResp updateStatus(Long projectId, Integer status) {
+        requireAccessible(projectId);
+        BidProject project = new BidProject();
+        project.setId(projectId);
+        project.setStatus(status);
+        projectMapper.updateById(project);
+        return toResp(projectMapper.selectById(projectId));
+    }
+
+    public void delete(Long projectId) {
+        requireAccessible(projectId);
+        projectMapper.deleteById(projectId);
     }
 
     public PageResp<ProjectResp> list(long page, long size) {

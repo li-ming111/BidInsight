@@ -9,8 +9,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -68,5 +70,54 @@ class ProjectControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"projectName\":\"\"}"))
             .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void update_project_changes_fields() throws Exception {
+        long projectId = createProject("待更新项目");
+        mvc.perform(put("/api/projects/" + projectId).header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectName\":\"已更新项目\",\"tenderer\":\"新单位\",\"description\":\"新描述\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.projectName").value("已更新项目"))
+            .andExpect(jsonPath("$.data.tenderer").value("新单位"));
+    }
+
+    @Test
+    void update_status_changes_status() throws Exception {
+        long projectId = createProject("状态项目");
+        mvc.perform(put("/api/projects/" + projectId + "/status").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":2}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value(2));
+    }
+
+    @Test
+    void update_status_rejects_invalid() throws Exception {
+        long projectId = createProject("状态项目");
+        mvc.perform(put("/api/projects/" + projectId + "/status").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":5}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void delete_project_removes_from_list() throws Exception {
+        long projectId = createProject("待删除项目");
+        mvc.perform(delete("/api/projects/" + projectId).header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/projects?page=1&size=100").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.records[?(@.id == " + projectId + ")]").isEmpty());
+    }
+
+    private long createProject(String name) throws Exception {
+        String body = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectName\":\"" + name + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.data.id")).longValue();
     }
 }

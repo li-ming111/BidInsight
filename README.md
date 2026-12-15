@@ -236,10 +236,17 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/api/auth/login` | 登录拿 JWT |
+| GET | `/api/auth/me` | 当前登录用户 |
+| PUT | `/api/auth/password` | 修改本人密码 |
 | POST | `/api/projects` | 创建项目 |
 | GET | `/api/projects` | 项目列表 |
+| PUT | `/api/projects/{id}` | 更新项目 |
+| PUT | `/api/projects/{id}/status` | 修改项目状态 |
+| DELETE | `/api/projects/{id}` | 删除项目（逻辑删除） |
 | GET | `/api/projects/{id}/stats` | 项目统计（任务/问题/严重度/规则分布） |
 | POST | `/api/projects/{id}/documents` | 分片上传（init/upload/complete） |
+| GET | `/api/projects/{id}/documents` | 文档列表 |
+| DELETE | `/api/projects/{id}/documents/{documentId}` | 删除文档（逻辑删除 + 清理对象） |
 | POST | `/api/projects/{id}/review` | 发起审查 |
 | GET | `/api/projects/{id}/review-tasks` | 项目审查任务历史 |
 | GET | `/api/review-tasks/{id}` | 任务状态 |
@@ -249,6 +256,9 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | GET | `/api/review-tasks/{id}/stream` | 审查进度（SSE） |
 | GET | `/api/review-tasks/{id}/report` | 下载 Word 报告 |
 | POST | `/api/chat/sessions` | 创建对话会话 |
+| GET | `/api/chat/sessions` | 会话列表（普通用户仅本人） |
+| GET | `/api/chat/sessions/{id}/messages` | 会话消息历史 |
+| DELETE | `/api/chat/sessions/{id}` | 删除会话及消息 |
 | POST | `/api/chat/stream` | 报告问答（SSE，自动落库问答消息） |
 | GET/PUT | `/api/admin/rules` | 规则配置（ADMIN） |
 | GET/POST/PUT/DELETE | `/api/admin/knowledge` | 知识库管理（ADMIN，自动同步 RAG 索引） |

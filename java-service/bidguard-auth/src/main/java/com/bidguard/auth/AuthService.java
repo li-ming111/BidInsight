@@ -1,6 +1,7 @@
 package com.bidguard.auth;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.bidguard.auth.dto.ChangePasswordReq;
 import com.bidguard.auth.dto.LoginReq;
 import com.bidguard.auth.dto.LoginResp;
 import com.bidguard.auth.dto.UserInfo;
@@ -46,5 +47,19 @@ public class AuthService {
             throw BizException.unauthorized("用户不存在");
         }
         return new UserInfo(user.getId(), user.getUsername(), user.getNickname(), roleMapper.findRoleCodes(userId));
+    }
+
+    public void changePassword(Long userId, ChangePasswordReq req) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw BizException.unauthorized("用户不存在");
+        }
+        if (!passwordEncoder.matches(req.oldPassword(), user.getPassword())) {
+            throw BizException.badRequest("原密码不正确");
+        }
+        SysUser update = new SysUser();
+        update.setId(userId);
+        update.setPassword(passwordEncoder.encode(req.newPassword()));
+        userMapper.updateById(update);
     }
 }

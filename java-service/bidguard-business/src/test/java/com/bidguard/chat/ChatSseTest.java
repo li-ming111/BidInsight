@@ -13,9 +13,11 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -52,6 +54,31 @@ class ChatSseTest {
         mvc.perform(post("/api/chat/stream").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"sessionId\":99999999,\"question\":\"你好\"}"))
+            .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void list_sessions_returns_created() throws Exception {
+        long sessionId = createSession();
+        mvc.perform(get("/api/chat/sessions?page=1&size=10").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.records[?(@.id == " + sessionId + ")]").isNotEmpty());
+    }
+
+    @Test
+    void messages_empty_for_new_session() throws Exception {
+        long sessionId = createSession();
+        mvc.perform(get("/api/chat/sessions/" + sessionId + "/messages").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").isArray());
+    }
+
+    @Test
+    void delete_session_removes_it() throws Exception {
+        long sessionId = createSession();
+        mvc.perform(delete("/api/chat/sessions/" + sessionId).header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/chat/sessions/" + sessionId + "/messages").header("Authorization", "Bearer " + token))
             .andExpect(status().isNotFound());
     }
 

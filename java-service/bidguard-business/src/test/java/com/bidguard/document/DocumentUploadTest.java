@@ -21,6 +21,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -169,5 +171,26 @@ class DocumentUploadTest {
         try (var in = minioClient.getObject(GetObjectArgs.builder().bucket(bucket).object(doc.getFilePath()).build())) {
             assertArrayEquals("PART-ONE-PART-TWO".getBytes(StandardCharsets.UTF_8), in.readAllBytes());
         }
+    }
+
+    @Test
+    void delete_document_removes_from_list() throws Exception {
+        BidDocument doc = new BidDocument();
+        doc.setProjectId(projectId);
+        doc.setFileName("del.pdf");
+        doc.setFilePath("projects/" + projectId + "/del.pdf");
+        doc.setFileHash((UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", ""));
+        doc.setFileSize(10L);
+        doc.setVersion(1);
+        doc.setParseStatus(0);
+        documentMapper.insert(doc);
+
+        mvc.perform(delete("/api/projects/" + projectId + "/documents/" + doc.getId())
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/projects/" + projectId + "/documents").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.id == " + doc.getId() + ")]").isEmpty());
     }
 }

@@ -1,15 +1,20 @@
 package com.bidguard.chat;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.bidguard.ai.PythonAiClient;
 import com.bidguard.auth.CurrentUser;
+import com.bidguard.chat.dto.ChatMessageResp;
 import com.bidguard.chat.dto.ChatReq;
 import com.bidguard.chat.dto.ChatSessionCreateReq;
+import com.bidguard.chat.dto.ChatSessionResp;
 import com.bidguard.chat.entity.ChatMessage;
 import com.bidguard.chat.entity.ChatSession;
 import com.bidguard.chat.mapper.ChatMessageMapper;
 import com.bidguard.chat.mapper.ChatSessionMapper;
 import com.bidguard.common.BizException;
+import com.bidguard.common.PageResp;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,6 +55,38 @@ public class ChatService {
         session.setTitle(title == null || title.isBlank() ? "新对话" : title.trim());
         sessionMapper.insert(session);
         return session.getId();
+    }
+
+    public PageResp<ChatSessionResp> listSessions(Long projectId, long page, long size) {
+        long safePage = Math.max(page, 1);
+        long safeSize = Math.min(Math.max(size, 1), 100);
+        boolean admin = CurrentUser.require().roles().contains("ADMIN");
+        LambdaQueryWrapper<ChatSession> wrapper = new LambdaQueryWrapper<ChatSession>()
+            .eq(!admin, ChatSession::getUserId, CurrentUser.id())
+            .eq(projectId != null, ChatSession::getProjectId, projectId)
+            .orderByDesc(ChatSession::getUpdatedAt)
+            .orderByDesc(ChatSession::getId);
+        Page<ChatSession> p = sessionMapper.selectPage(new Page<>(safePage, safeSize), wrapper);
+        List<ChatSessionResp> records = p.getRecords().stream()
+            .map(s -> new ChatSessionResp(s.getId(), s.getProjectId(), s.getTitle(), s.getCreatedAt(), s.getUpdatedAt()))
+            .toList();
+        return new PageResp<>(p.getTotal(), safePage, safeSize, records);
+    }
+
+    public List<ChatMessageResp> messages(Long sessionId) {
+        requireSession(sessionId);
+        return messageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getSessionId, sessionId)
+                .orderByAsc(ChatMessage::getId))
+            .stream()
+            .map(m -> new ChatMessageResp(m.getId(), m.getRole(), m.getContent(), m.getCitations(), m.getCreatedAt()))
+            .toList();
+    }
+
+    public void deleteSession(Long sessionId) {
+        requireSession(sessionId);
+        messageMapper.delete(new LambdaQueryWrapper<ChatMessage>().eq(ChatMessage::getSessionId, sessionId));
+        sessionMapper.deleteById(sessionId);
     }
 
     public SseEmitter stream(ChatReq req) {

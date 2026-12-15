@@ -188,6 +188,17 @@ public class DocumentService {
             .stream().map(this::toResp).toList();
     }
 
+    public void delete(Long projectId, Long documentId) {
+        BidDocument doc = requireDocument(projectId, documentId);
+        documentMapper.deleteById(documentId);
+        try {
+            minioClient.removeObject(io.minio.RemoveObjectArgs.builder()
+                .bucket(bucket).object(doc.getFilePath()).build());
+        } catch (Exception e) {
+            log.warn("删除文档对象失败: {}", e.getMessage());
+        }
+    }
+
     public BidDocument requireDocument(Long projectId, Long documentId) {
         BidDocument doc = documentMapper.selectById(documentId);
         if (doc == null || !doc.getProjectId().equals(projectId)) {

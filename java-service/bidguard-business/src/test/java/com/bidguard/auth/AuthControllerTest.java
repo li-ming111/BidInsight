@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -54,5 +55,43 @@ class AuthControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.id").isNumber())
             .andExpect(jsonPath("$.data.username").value("admin"));
+    }
+
+    @Test
+    void change_password_updates_credentials() throws Exception {
+        String adminToken = login("admin", "admin123");
+        String username = "pwd_" + System.currentTimeMillis();
+        mvc.perform(post("/api/admin/users").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"" + username + "\",\"password\":\"init123\",\"roles\":[\"USER\"]}"))
+            .andExpect(status().isOk());
+        String userToken = login(username, "init123");
+
+        mvc.perform(put("/api/auth/password").header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"oldPassword\":\"init123\",\"newPassword\":\"newpass123\"}"))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"" + username + "\",\"password\":\"init123\"}"))
+            .andExpect(status().isUnauthorized());
+        login(username, "newpass123");
+    }
+
+    @Test
+    void change_password_rejects_wrong_old() throws Exception {
+        String adminToken = login("admin", "admin123");
+        mvc.perform(put("/api/auth/password").header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"oldPassword\":\"wrong\",\"newPassword\":\"newpass123\"}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    private String login(String username, String password) throws Exception {
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        return com.jayway.jsonpath.JsonPath.read(body, "$.data.token");
     }
 }

@@ -5,11 +5,15 @@ import com.bidguard.common.Result;
 import com.bidguard.project.dto.ProjectCreateReq;
 import com.bidguard.project.dto.ProjectResp;
 import com.bidguard.project.dto.ProjectStatsResp;
+import com.bidguard.project.dto.ProjectStatusReq;
+import com.bidguard.project.dto.ProjectUpdateReq;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -36,6 +40,22 @@ public class ProjectController {
     public Result<PageResp<ProjectResp>> list(@RequestParam(defaultValue = "1") long page,
                                               @RequestParam(defaultValue = "10") long size) {
         return Result.ok(projectService.list(page, size));
+    }
+
+    @PutMapping("/{projectId}")
+    public Result<ProjectResp> update(@PathVariable Long projectId, @Valid @RequestBody ProjectUpdateReq req) {
+        return Result.ok(projectService.update(projectId, req));
+    }
+
+    @PutMapping("/{projectId}/status")
+    public Result<ProjectResp> updateStatus(@PathVariable Long projectId, @Valid @RequestBody ProjectStatusReq req) {
+        return Result.ok(projectService.updateStatus(projectId, req.status()));
+    }
+
+    @DeleteMapping("/{projectId}")
+    public Result<Void> delete(@PathVariable Long projectId) {
+        projectService.delete(projectId);
+        return Result.ok(null);
     }
 
     @GetMapping("/{projectId}/stats")
