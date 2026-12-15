@@ -38,6 +38,10 @@ public class BizException extends RuntimeException {
         return new BizException(409, 409, msg);
     }
 
+    public static BizException tooManyRequests(String msg) {
+        return new BizException(429, 429, msg);
+    }
+
     public static BizException internal(String msg) {
         return new BizException(500, 500, msg);
     }

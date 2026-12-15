@@ -102,7 +102,7 @@ CREATE TABLE review_task (
     id             BIGINT        NOT NULL AUTO_INCREMENT,
     project_id     BIGINT        NOT NULL,
     document_id    BIGINT        NOT NULL,
-    status         TINYINT       NOT NULL DEFAULT 0 COMMENT '0-待解析 1-解析中 2-审查中 3-完成 4-失败',
+    status         TINYINT       NOT NULL DEFAULT 0 COMMENT '0-待解析 1-解析中 2-审查中 3-完成 4-失败 5-已取消',
     progress       TINYINT       NOT NULL DEFAULT 0 COMMENT '0-100',
     issue_count    INT           NOT NULL DEFAULT 0 COMMENT '问题总数',
     fatal_count    INT           NOT NULL DEFAULT 0 COMMENT '致命问题数',
@@ -205,6 +205,64 @@ CREATE TABLE chat_message (
     PRIMARY KEY (id),
     KEY idx_session_id (session_id)
 ) ENGINE = InnoDB COMMENT = '对话消息';
+
+-- ------------------------------------------------------------
+-- 12. 操作审计日志
+-- ------------------------------------------------------------
+DROP TABLE IF EXISTS audit_log;
+CREATE TABLE audit_log (
+    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id     BIGINT       DEFAULT NULL COMMENT '操作人ID',
+    username    VARCHAR(50)  DEFAULT NULL COMMENT '操作人',
+    module      VARCHAR(50)  DEFAULT NULL COMMENT '模块',
+    action      VARCHAR(100) DEFAULT NULL COMMENT '操作描述',
+    method      VARCHAR(10)  DEFAULT NULL COMMENT 'HTTP 方法',
+    uri         VARCHAR(500) DEFAULT NULL COMMENT '请求路径',
+    params      TEXT         COMMENT '请求参数',
+    ip          VARCHAR(64)  DEFAULT NULL,
+    cost_ms     BIGINT       DEFAULT NULL COMMENT '耗时(毫秒)',
+    success     TINYINT      NOT NULL DEFAULT 1 COMMENT '1-成功 0-失败',
+    error_msg   VARCHAR(1000) DEFAULT NULL COMMENT '异常信息',
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_user_id (user_id),
+    KEY idx_created_at (created_at)
+) ENGINE = InnoDB COMMENT = '操作审计日志';
+
+-- ------------------------------------------------------------
+-- 13. 站内通知
+-- ------------------------------------------------------------
+DROP TABLE IF EXISTS notification;
+CREATE TABLE notification (
+    id          BIGINT        NOT NULL AUTO_INCREMENT,
+    user_id     BIGINT        NOT NULL COMMENT '接收人',
+    title       VARCHAR(200)  NOT NULL,
+    content     VARCHAR(1000) DEFAULT NULL,
+    type        TINYINT       NOT NULL DEFAULT 1 COMMENT '1-系统 2-审查完成 3-任务失败',
+    biz_id      BIGINT        DEFAULT NULL COMMENT '关联业务ID',
+    read_flag   TINYINT       NOT NULL DEFAULT 0 COMMENT '0-未读 1-已读',
+    created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_user_read (user_id, read_flag)
+) ENGINE = InnoDB COMMENT = '站内通知';
+
+-- ------------------------------------------------------------
+-- 14. 登录日志
+-- ------------------------------------------------------------
+DROP TABLE IF EXISTS login_log;
+CREATE TABLE login_log (
+    id          BIGINT       NOT NULL AUTO_INCREMENT,
+    user_id     BIGINT       DEFAULT NULL,
+    username    VARCHAR(50)  NOT NULL,
+    ip          VARCHAR(64)  DEFAULT NULL,
+    user_agent  VARCHAR(500) DEFAULT NULL,
+    success     TINYINT      NOT NULL DEFAULT 1 COMMENT '1-成功 0-失败',
+    message     VARCHAR(200) DEFAULT NULL,
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_username (username),
+    KEY idx_created_at (created_at)
+) ENGINE = InnoDB COMMENT = '登录日志';
 
 -- ============================================================
 -- 初始化数据

@@ -51,6 +51,8 @@ management:
         include: health,info
 
 bidguard:
+  infra:
+    rate-limit-enabled: ${RATE_LIMIT_ENABLED:true}
   jwt:
     secret: ${JWT_SECRET:bidguard-secret-key-for-hs256-must-be-at-least-32-bytes-long}
     expire-seconds: 86400

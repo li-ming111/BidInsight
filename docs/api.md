@@ -56,6 +56,10 @@ public record ChangePasswordReq(
 
 校验原密码后修改本人密码，返回 `Result<Void>`。
 
+### POST /api/auth/logout
+
+将当前用户加入 JWT 黑名单（Redis `blacklist:user:{userId}`，TTL 为 token 有效期）并移出在线列表，返回 `Result<Void>`。此后旧 token 访问任何接口均返回 401。
+
 ---
 
 ## 二、项目
@@ -202,7 +206,7 @@ public record ReviewTaskResp(
     Long id,
     Long projectId,
     Long documentId,
-    Integer status,          // 0-待解析 1-解析中 2-审查中 3-完成 4-失败
+    Integer status,          // 0-待解析 1-解析中 2-审查中 3-完成 4-失败 5-已取消
     Integer progress,        // 0-100
     Integer issueCount,
     Integer fatalCount,
@@ -219,6 +223,10 @@ public record ReviewTaskResp(
 ### POST /api/review-tasks/{id}/retry
 
 仅 `status=4`（失败）的任务可重试：重置状态为 0 并重发 MQ，返回 `Result<Long>`（taskId）。
+
+### POST /api/review-tasks/{id}/cancel
+
+仅进行中（status ∈ {0,1,2}）的任务可取消：置为 5（已取消）并记录完成时间，返回 `Result<Void>`。发起审查时用 Redis 分布式锁（`lock:review:doc:{documentId}`）防止并发重复提交。
 
 ### GET /api/review-tasks/{id}/issues
 
@@ -250,6 +258,22 @@ public record ReviewIssueReviewReq(
 ```
 
 返回 `Result<ReviewIssueResp>`。导出 Word 报告时自动排除「误报」问题。
+
+### PUT /api/review-tasks/{taskId}/issues/batch-review
+
+仅 `ADMIN` / `REVIEWER` 角色可调用；任务必须已完成（status=3）。批量复核问题，返回 `Result<Integer>`（受影响行数）。
+
+```java
+public record ReviewIssueBatchReviewReq(
+    @NotEmpty List<Long> issueIds,
+    @NotNull @Min(1) @Max(2) Integer status,   // 1-已确认 2-误报
+    @Size(max = 500) String remark
+) {}
+```
+
+### GET /api/review-tasks/{id}/issues/export
+
+导出问题清单为 Excel，返回 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`（EasyExcel，含序号/规则/严重度/章节/页码/问题/建议/法规依据/复核状态）。
 
 ### GET /api/review-tasks/{id}/report
 
@@ -331,7 +355,46 @@ data: {"citations":[{"page_no":12,"chapter":"第三章 业绩","snippet":"..."}]
 
 ---
 
-## 六、管理端（ADMIN）
+## 六、仪表盘与通知
+
+### GET /api/dashboard?days=7
+
+仅 `ADMIN`。返回 `Result<DashboardResp>`（全局统计）：
+
+```java
+public record DashboardResp(
+    long projectCount, long documentCount, long taskCount, long issueCount, long userCount,
+    Map<Integer, Long> severityDistribution,   // 严重度分布
+    List<TrendPoint> trend,                    // 近 N 天问题趋势
+    List<RuleCount> topRules                   // 命中 Top10 规则
+) {
+    public record TrendPoint(String day, long count) {}
+    public record RuleCount(String ruleCode, long count) {}
+}
+```
+
+### 通知中心
+
+```java
+public record NotificationResp(
+    Long id, String title, String content,
+    Integer type,          // 1-系统 2-审查完成 3-任务失败
+    Long bizId,            // 关联业务ID（如 taskId）
+    Integer readFlag,      // 0-未读 1-已读
+    LocalDateTime createdAt
+) {}
+```
+
+- `GET /api/notifications?page=1&size=10&readFlag=` → `Result<PageResp<NotificationResp>>`（仅本人）
+- `GET /api/notifications/unread-count` → `Result<Long>`
+- `PUT /api/notifications/{id}/read` → 标记已读
+- `PUT /api/notifications/read-all` → 全部已读，返回 `Result<Integer>`（受影响行数）
+
+审查完成/失败时，`ReviewService` 回调自动向项目创建人推送通知。
+
+---
+
+## 七、管理端（ADMIN）
 
 > 以下接口均要求 `ROLE_ADMIN`，非管理员返回 403。
 
@@ -398,9 +461,27 @@ public record UserPasswordReq(@NotBlank @Size(min = 6, max = 64) String password
 - `PUT /api/admin/users/{id}/status` → 启停（不能禁用当前登录账号）
 - `PUT /api/admin/users/{id}/password` → 重置密码
 
+### 操作审计日志
+
+- `GET /api/admin/audit-logs?page=1&size=10&keyword=&module=` → `Result<PageResp<AuditLogResp>>`
+
+标注 `@AuditLog` 的写操作经 AOP 切面异步落库（`audit_log` 表），记录操作人、模块、方法、URI、参数、IP、耗时、成功与否。
+
+### 登录日志与在线用户
+
+```java
+public record LoginLogResp(Long id, Long userId, String username, String ip, String userAgent,
+                           Integer success, String message, LocalDateTime createdAt) {}
+public record OnlineUserResp(Long userId, String username, Long lastActiveAt) {}
+```
+
+- `GET /api/admin/login-logs?page=1&size=10&username=&success=` → `Result<PageResp<LoginLogResp>>`
+- `GET /api/admin/online-users` → `Result<List<OnlineUserResp>>`（Redis ZSet `online:users`，按 token 有效期过滤）
+- `POST /api/admin/online-users/{userId}/kick` → 强制下线（写 JWT 黑名单并移出在线列表）
+
 ---
 
-## 七、Python AI 模块
+## 八、Python AI 模块
 
 ### POST /v1/parse
 
@@ -501,7 +582,7 @@ Java 在知识库增删改后与启动时推送全量文档，Python 以「内�
 
 ---
 
-## 八、内部鉴权
+## 九、内部鉴权
 
 Java 调 Python 时：
 

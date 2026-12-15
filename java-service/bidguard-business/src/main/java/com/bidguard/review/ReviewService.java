@@ -11,9 +11,14 @@ import com.bidguard.config.RabbitMQConfig;
 import com.bidguard.document.DocumentService;
 import com.bidguard.document.entity.BidDocument;
 import com.bidguard.document.mapper.DocumentMapper;
+import com.bidguard.notify.NotificationService;
 import com.bidguard.project.ProjectService;
 import com.bidguard.project.entity.BidProject;
+import com.bidguard.project.mapper.ProjectMapper;
+import com.alibaba.excel.EasyExcel;
 import com.bidguard.review.dto.InternalCallbackReq;
+import com.bidguard.review.dto.ReviewIssueBatchReviewReq;
+import com.bidguard.review.dto.ReviewIssueExcel;
 import com.bidguard.review.dto.ReviewIssueResp;
 import com.bidguard.review.dto.ReviewIssueReviewReq;
 import com.bidguard.review.dto.ReviewStartReq;
@@ -32,13 +37,16 @@ import io.minio.http.Method;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,25 +67,33 @@ public class ReviewService {
     private final DocumentMapper documentMapper;
     private final DocumentService documentService;
     private final ProjectService projectService;
+    private final ProjectMapper projectMapper;
+    private final NotificationService notificationService;
     private final RabbitTemplate rabbitTemplate;
     private final MinioClient minioClient;
     private final PythonAiClient pythonAiClient;
+    private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final String bucket;
 
     public ReviewService(ReviewTaskMapper taskMapper, ReviewIssueMapper issueMapper, RuleConfigMapper ruleConfigMapper,
                          DocumentMapper documentMapper, DocumentService documentService, ProjectService projectService,
+                         ProjectMapper projectMapper, NotificationService notificationService,
                          RabbitTemplate rabbitTemplate, MinioClient minioClient, PythonAiClient pythonAiClient,
-                         ObjectMapper objectMapper, @Value("${bidguard.minio.bucket}") String bucket) {
+                         StringRedisTemplate redis, ObjectMapper objectMapper,
+                         @Value("${bidguard.minio.bucket}") String bucket) {
         this.taskMapper = taskMapper;
         this.issueMapper = issueMapper;
         this.ruleConfigMapper = ruleConfigMapper;
         this.documentMapper = documentMapper;
         this.documentService = documentService;
         this.projectService = projectService;
+        this.projectMapper = projectMapper;
+        this.notificationService = notificationService;
         this.rabbitTemplate = rabbitTemplate;
         this.minioClient = minioClient;
         this.pythonAiClient = pythonAiClient;
+        this.redis = redis;
         this.objectMapper = objectMapper;
         this.bucket = bucket;
     }
@@ -85,23 +101,61 @@ public class ReviewService {
     public Long start(Long projectId, ReviewStartReq req) {
         BidProject project = projectService.requireAccessible(projectId);
         BidDocument doc = documentService.requireDocument(projectId, req.documentId());
-        Long running = taskMapper.selectCount(new LambdaQueryWrapper<ReviewTask>()
-            .eq(ReviewTask::getDocumentId, req.documentId())
-            .in(ReviewTask::getStatus, RUNNING_STATUS));
-        if (running != null && running > 0) {
-            throw BizException.conflict("该文档已有进行中的审查任务");
+        String lockKey = "lock:review:doc:" + req.documentId();
+        Boolean locked = redis.opsForValue().setIfAbsent(lockKey, "1", Duration.ofSeconds(10));
+        if (!Boolean.TRUE.equals(locked)) {
+            throw BizException.conflict("该文档正在发起审查，请稍候");
         }
-        ReviewTask task = new ReviewTask();
-        task.setProjectId(projectId);
-        task.setDocumentId(req.documentId());
-        task.setStatus(0);
-        task.setProgress(0);
-        task.setIssueCount(0);
-        task.setFatalCount(0);
-        taskMapper.insert(task);
-        sendReviewMessage(task, project, doc);
-        log.info("审查任务已创建: taskId={}, documentId={}", task.getId(), doc.getId());
-        return task.getId();
+        try {
+            Long running = taskMapper.selectCount(new LambdaQueryWrapper<ReviewTask>()
+                .eq(ReviewTask::getDocumentId, req.documentId())
+                .in(ReviewTask::getStatus, RUNNING_STATUS));
+            if (running != null && running > 0) {
+                throw BizException.conflict("该文档已有进行中的审查任务");
+            }
+            ReviewTask task = new ReviewTask();
+            task.setProjectId(projectId);
+            task.setDocumentId(req.documentId());
+            task.setStatus(0);
+            task.setProgress(0);
+            task.setIssueCount(0);
+            task.setFatalCount(0);
+            taskMapper.insert(task);
+            sendReviewMessage(task, project, doc);
+            log.info("审查任务已创建: taskId={}, documentId={}", task.getId(), doc.getId());
+            return task.getId();
+        } finally {
+            redis.delete(lockKey);
+        }
+    }
+
+    public void cancel(Long taskId) {
+        ReviewTask task = requireTask(taskId);
+        if (task.getStatus() == null || !RUNNING_STATUS.contains(task.getStatus())) {
+            throw BizException.conflict("仅进行中的任务可以取消");
+        }
+        taskMapper.update(null, new LambdaUpdateWrapper<ReviewTask>()
+            .eq(ReviewTask::getId, taskId)
+            .set(ReviewTask::getStatus, 5)
+            .set(ReviewTask::getFinishedAt, LocalDateTime.now()));
+        log.info("审查任务已取消: taskId={}", taskId);
+    }
+
+    public int batchReview(Long taskId, ReviewIssueBatchReviewReq req) {
+        ReviewTask task = requireTask(taskId);
+        if (task.getStatus() == null || task.getStatus() != 3) {
+            throw BizException.conflict("审查尚未完成，无法复核");
+        }
+        if (req.issueIds() == null || req.issueIds().isEmpty()) {
+            throw BizException.badRequest("问题ID列表不能为空");
+        }
+        return issueMapper.update(null, new LambdaUpdateWrapper<ReviewIssue>()
+            .eq(ReviewIssue::getTaskId, taskId)
+            .in(ReviewIssue::getId, req.issueIds())
+            .set(ReviewIssue::getReviewStatus, req.status())
+            .set(ReviewIssue::getReviewRemark, req.remark())
+            .set(ReviewIssue::getReviewedBy, CurrentUser.id())
+            .set(ReviewIssue::getReviewedAt, LocalDateTime.now()));
     }
 
     private void sendReviewMessage(ReviewTask task, BidProject project, BidDocument doc) {
@@ -187,6 +241,51 @@ public class ReviewService {
             .set(ReviewIssue::getReviewedBy, CurrentUser.id())
             .set(ReviewIssue::getReviewedAt, LocalDateTime.now()));
         return toResp(issueMapper.selectById(issueId));
+    }
+
+    public byte[] exportIssues(Long taskId) {
+        List<ReviewIssueResp> issues = issues(taskId);
+        List<ReviewIssueExcel> rows = new ArrayList<>();
+        int index = 1;
+        for (ReviewIssueResp issue : issues) {
+            ReviewIssueExcel row = new ReviewIssueExcel();
+            row.setIndex(index++);
+            row.setRuleCode(issue.ruleCode());
+            row.setSeverity(severityText(issue.severity()));
+            row.setChapter(issue.chapter());
+            row.setPageNo(issue.pageNo());
+            row.setContent(issue.content());
+            row.setSuggestion(issue.suggestion());
+            row.setLegalBasis(issue.legalBasis());
+            row.setReviewStatus(reviewStatusText(issue.reviewStatus()));
+            rows.add(row);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        EasyExcel.write(out, ReviewIssueExcel.class).sheet("问题清单").doWrite(rows);
+        return out.toByteArray();
+    }
+
+    private String severityText(Integer severity) {
+        if (severity == null) {
+            return "";
+        }
+        return switch (severity) {
+            case 1 -> "致命";
+            case 2 -> "严重";
+            case 3 -> "一般";
+            default -> String.valueOf(severity);
+        };
+    }
+
+    private String reviewStatusText(Integer reviewStatus) {
+        if (reviewStatus == null) {
+            return "待复核";
+        }
+        return switch (reviewStatus) {
+            case 1 -> "已确认";
+            case 2 -> "误报";
+            default -> "待复核";
+        };
     }
 
     private ReviewIssueResp toResp(ReviewIssue i) {
@@ -278,12 +377,33 @@ public class ReviewService {
                 .count());
             update.setFinishedAt(LocalDateTime.now());
             syncDocument(task.getDocumentId(), req.pageCount());
+            notifyReviewDone(task, issues.size());
         }
         if (next == 4) {
             update.setFinishedAt(LocalDateTime.now());
+            notifyReviewFailed(task, req.errorMessage());
         }
         taskMapper.updateById(update);
         notifyProgress(update);
+    }
+
+    private void notifyReviewDone(ReviewTask task, int issueCount) {
+        BidProject project = projectMapper.selectById(task.getProjectId());
+        if (project == null) {
+            return;
+        }
+        notificationService.create(project.getCreatedBy(), "审查完成",
+            "项目「" + project.getProjectName() + "」审查完成，共发现 " + issueCount + " 个问题", 2, task.getId());
+    }
+
+    private void notifyReviewFailed(ReviewTask task, String errorMessage) {
+        BidProject project = projectMapper.selectById(task.getProjectId());
+        if (project == null) {
+            return;
+        }
+        notificationService.create(project.getCreatedBy(), "审查失败",
+            "项目「" + project.getProjectName() + "」审查失败：" + (errorMessage == null ? "未知错误" : errorMessage),
+            3, task.getId());
     }
 
     public SseEmitter subscribe(Long taskId) {

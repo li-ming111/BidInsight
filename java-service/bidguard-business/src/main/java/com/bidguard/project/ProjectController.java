@@ -2,6 +2,8 @@ package com.bidguard.project;
 
 import com.bidguard.common.PageResp;
 import com.bidguard.common.Result;
+import com.bidguard.common.annotation.Idempotent;
+import com.bidguard.infra.annotation.AuditLog;
 import com.bidguard.project.dto.ProjectCreateReq;
 import com.bidguard.project.dto.ProjectResp;
 import com.bidguard.project.dto.ProjectStatsResp;
@@ -32,6 +34,8 @@ public class ProjectController {
     }
 
     @PostMapping
+    @AuditLog(module = "项目", action = "创建项目")
+    @Idempotent(ttlSeconds = 3)
     public Result<ProjectResp> create(@Valid @RequestBody ProjectCreateReq req) {
         return Result.ok(projectService.create(req));
     }
@@ -43,16 +47,19 @@ public class ProjectController {
     }
 
     @PutMapping("/{projectId}")
+    @AuditLog(module = "项目", action = "更新项目")
     public Result<ProjectResp> update(@PathVariable Long projectId, @Valid @RequestBody ProjectUpdateReq req) {
         return Result.ok(projectService.update(projectId, req));
     }
 
     @PutMapping("/{projectId}/status")
+    @AuditLog(module = "项目", action = "修改项目状态")
     public Result<ProjectResp> updateStatus(@PathVariable Long projectId, @Valid @RequestBody ProjectStatusReq req) {
         return Result.ok(projectService.updateStatus(projectId, req.status()));
     }
 
     @DeleteMapping("/{projectId}")
+    @AuditLog(module = "项目", action = "删除项目")
     public Result<Void> delete(@PathVariable Long projectId) {
         projectService.delete(projectId);
         return Result.ok(null);

@@ -235,10 +235,11 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/auth/login` | 登录拿 JWT |
+| POST | `/api/auth/login` | 登录拿 JWT（限流 5 次/分钟） |
 | GET | `/api/auth/me` | 当前登录用户 |
 | PUT | `/api/auth/password` | 修改本人密码 |
-| POST | `/api/projects` | 创建项目 |
+| POST | `/api/auth/logout` | 登出（JWT 黑名单） |
+| POST | `/api/projects` | 创建项目（支持幂等键） |
 | GET | `/api/projects` | 项目列表 |
 | PUT | `/api/projects/{id}` | 更新项目 |
 | PUT | `/api/projects/{id}/status` | 修改项目状态 |
@@ -247,12 +248,15 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | POST | `/api/projects/{id}/documents` | 分片上传（init/upload/complete） |
 | GET | `/api/projects/{id}/documents` | 文档列表 |
 | DELETE | `/api/projects/{id}/documents/{documentId}` | 删除文档（逻辑删除 + 清理对象） |
-| POST | `/api/projects/{id}/review` | 发起审查 |
+| POST | `/api/projects/{id}/review` | 发起审查（Redis 分布式锁防并发） |
 | GET | `/api/projects/{id}/review-tasks` | 项目审查任务历史 |
 | GET | `/api/review-tasks/{id}` | 任务状态 |
 | POST | `/api/review-tasks/{id}/retry` | 失败任务重试 |
+| POST | `/api/review-tasks/{id}/cancel` | 取消进行中任务 |
 | GET | `/api/review-tasks/{id}/issues` | 问题清单 |
 | PUT | `/api/review-tasks/{id}/issues/{issueId}/review` | 问题复核（确认/误报，ADMIN/REVIEWER） |
+| PUT | `/api/review-tasks/{id}/issues/batch-review` | 批量复核（ADMIN/REVIEWER） |
+| GET | `/api/review-tasks/{id}/issues/export` | 导出问题清单 Excel |
 | GET | `/api/review-tasks/{id}/stream` | 审查进度（SSE） |
 | GET | `/api/review-tasks/{id}/report` | 下载 Word 报告 |
 | POST | `/api/chat/sessions` | 创建对话会话 |
@@ -260,9 +264,18 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | GET | `/api/chat/sessions/{id}/messages` | 会话消息历史 |
 | DELETE | `/api/chat/sessions/{id}` | 删除会话及消息 |
 | POST | `/api/chat/stream` | 报告问答（SSE，自动落库问答消息） |
+| GET | `/api/dashboard` | 全局统计看板（ADMIN） |
+| GET | `/api/notifications` | 通知列表（本人） |
+| GET | `/api/notifications/unread-count` | 未读通知数 |
+| PUT | `/api/notifications/{id}/read` | 标记通知已读 |
+| PUT | `/api/notifications/read-all` | 全部已读 |
 | GET/PUT | `/api/admin/rules` | 规则配置（ADMIN） |
 | GET/POST/PUT/DELETE | `/api/admin/knowledge` | 知识库管理（ADMIN，自动同步 RAG 索引） |
 | GET/POST/PUT | `/api/admin/users` | 用户管理（ADMIN） |
+| GET | `/api/admin/audit-logs` | 操作审计日志（ADMIN） |
+| GET | `/api/admin/login-logs` | 登录日志（ADMIN） |
+| GET | `/api/admin/online-users` | 在线用户（ADMIN） |
+| POST | `/api/admin/online-users/{userId}/kick` | 强制下线（ADMIN） |
 
 ### Python AI 模块
 
@@ -276,7 +289,7 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | POST | `/v1/knowledge/sync` | 重建知识库索引 |
 | GET | `/health` | 健康检查 |
 
-## 数据库（11 张表）
+## 数据库（14 张表）
 
 | 表 | 说明 |
 |---|---|
@@ -291,6 +304,9 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | `knowledge_doc` | 知识库文档 |
 | `chat_session` | 对话会话 |
 | `chat_message` | 对话消息（SSE 完成后写入问答与引用） |
+| `audit_log` | 操作审计日志（AOP 异步落库） |
+| `notification` | 站内通知 |
+| `login_log` | 登录日志 |
 
 > 审查规则参数来自 `rule_config` 表（`enabled=1` 的规则随 MQ 消息下发），未配置时使用代码内默认值。
 

@@ -3,6 +3,7 @@ package com.bidguard.admin;
 import com.bidguard.admin.dto.RuleConfigResp;
 import com.bidguard.admin.dto.RuleConfigUpdateReq;
 import com.bidguard.common.Result;
+import com.bidguard.infra.annotation.AuditLog;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,7 @@ public class RuleAdminController {
     }
 
     @PutMapping("/{id}")
+    @AuditLog(module = "规则", action = "更新规则")
     public Result<RuleConfigResp> update(@PathVariable Long id, @Valid @RequestBody RuleConfigUpdateReq req) {
         return Result.ok(ruleAdminService.update(id, req));
     }

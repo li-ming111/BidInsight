@@ -2,6 +2,8 @@ package com.bidguard.review;
 
 import com.bidguard.common.PageResp;
 import com.bidguard.common.Result;
+import com.bidguard.infra.annotation.AuditLog;
+import com.bidguard.review.dto.ReviewIssueBatchReviewReq;
 import com.bidguard.review.dto.ReviewIssueResp;
 import com.bidguard.review.dto.ReviewIssueReviewReq;
 import com.bidguard.review.dto.ReviewStartReq;
@@ -31,6 +33,8 @@ import java.util.List;
 public class ReviewController {
     private static final MediaType DOCX =
         MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    private static final MediaType XLSX =
+        MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
     private final ReviewService reviewService;
 
@@ -39,6 +43,7 @@ public class ReviewController {
     }
 
     @PostMapping("/projects/{projectId}/review")
+    @AuditLog(module = "审查", action = "发起审查")
     public Result<Long> start(@PathVariable Long projectId, @Valid @RequestBody ReviewStartReq req) {
         return Result.ok(reviewService.start(projectId, req));
     }
@@ -51,8 +56,16 @@ public class ReviewController {
     }
 
     @PostMapping("/review-tasks/{taskId}/retry")
+    @AuditLog(module = "审查", action = "重试审查")
     public Result<Long> retry(@PathVariable Long taskId) {
         return Result.ok(reviewService.retry(taskId));
+    }
+
+    @PostMapping("/review-tasks/{taskId}/cancel")
+    @AuditLog(module = "审查", action = "取消审查")
+    public Result<Void> cancel(@PathVariable Long taskId) {
+        reviewService.cancel(taskId);
+        return Result.ok(null);
     }
 
     @GetMapping("/review-tasks/{taskId}")
@@ -67,14 +80,34 @@ public class ReviewController {
 
     @PutMapping("/review-tasks/{taskId}/issues/{issueId}/review")
     @PreAuthorize("hasAnyRole('ADMIN','REVIEWER')")
+    @AuditLog(module = "审查", action = "问题复核")
     public Result<ReviewIssueResp> reviewIssue(@PathVariable Long taskId, @PathVariable Long issueId,
                                                @Valid @RequestBody ReviewIssueReviewReq req) {
         return Result.ok(reviewService.reviewIssue(taskId, issueId, req));
     }
 
+    @PutMapping("/review-tasks/{taskId}/issues/batch-review")
+    @PreAuthorize("hasAnyRole('ADMIN','REVIEWER')")
+    @AuditLog(module = "审查", action = "批量复核")
+    public Result<Integer> batchReview(@PathVariable Long taskId,
+                                       @Valid @RequestBody ReviewIssueBatchReviewReq req) {
+        return Result.ok(reviewService.batchReview(taskId, req));
+    }
+
     @GetMapping(value = "/review-tasks/{taskId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@PathVariable Long taskId) {
         return reviewService.subscribe(taskId);
+    }
+
+    @GetMapping("/review-tasks/{taskId}/issues/export")
+    public ResponseEntity<byte[]> exportIssues(@PathVariable Long taskId) {
+        byte[] content = reviewService.exportIssues(taskId);
+        return ResponseEntity.ok()
+            .contentType(XLSX)
+            .header(HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename("review-issues-" + taskId + ".xlsx", StandardCharsets.UTF_8)
+                    .build().toString())
+            .body(content);
     }
 
     @GetMapping("/review-tasks/{taskId}/report")

@@ -340,6 +340,63 @@ class ReviewFlowTest {
             .andExpect(jsonPath("$.data.ruleDistribution[0].ruleCode").value("PAGE_LIMIT"));
     }
 
+    @Test
+    void cancel_marks_task_cancelled() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+
+        mvc.perform(post("/api/review-tasks/" + taskId + "/cancel").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/review-tasks/" + taskId).header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value(5));
+    }
+
+    @Test
+    void cancel_rejects_finished_task() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+
+        mvc.perform(post("/api/review-tasks/" + taskId + "/cancel").header("Authorization", "Bearer " + token))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
+    void batch_review_updates_issues() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+        long issueId = firstIssueId(taskId);
+
+        mvc.perform(put("/api/review-tasks/" + taskId + "/issues/batch-review")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"issueIds\":[" + issueId + "],\"status\":2,\"remark\":\"批量误报\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").value(1));
+
+        mvc.perform(get("/api/review-tasks/" + taskId + "/issues").header("Authorization", "Bearer " + token))
+            .andExpect(jsonPath("$.data[0].reviewStatus").value(2));
+    }
+
+    @Test
+    void export_issues_returns_xlsx() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/review-tasks/" + taskId + "/issues/export").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(
+                MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")));
+    }
+
     private String doneCallback(long taskId) {
         return "{\"task_id\":" + taskId + ",\"stage\":\"done\",\"progress\":100,\"page_count\":120,"
             + "\"issues\":[{\"rule_code\":\"PAGE_LIMIT\",\"severity\":1,\"chapter\":null,\"page_no\":120,"

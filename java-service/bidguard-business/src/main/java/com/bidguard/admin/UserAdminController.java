@@ -2,6 +2,7 @@ package com.bidguard.admin;
 
 import com.bidguard.common.PageResp;
 import com.bidguard.common.Result;
+import com.bidguard.infra.annotation.AuditLog;
 import com.bidguard.user.UserAdminService;
 import com.bidguard.user.dto.UserCreateReq;
 import com.bidguard.user.dto.UserPasswordReq;
@@ -36,16 +37,19 @@ public class UserAdminController {
     }
 
     @PostMapping
+    @AuditLog(module = "用户", action = "创建用户")
     public Result<UserResp> create(@Valid @RequestBody UserCreateReq req) {
         return Result.ok(userAdminService.create(req));
     }
 
     @PutMapping("/{id}/status")
+    @AuditLog(module = "用户", action = "启停用户")
     public Result<UserResp> updateStatus(@PathVariable Long id, @Valid @RequestBody UserStatusReq req) {
         return Result.ok(userAdminService.updateStatus(id, req.status()));
     }
 
     @PutMapping("/{id}/password")
+    @AuditLog(module = "用户", action = "重置密码")
     public Result<Void> resetPassword(@PathVariable Long id, @Valid @RequestBody UserPasswordReq req) {
         userAdminService.resetPassword(id, req.password());
         return Result.ok(null);

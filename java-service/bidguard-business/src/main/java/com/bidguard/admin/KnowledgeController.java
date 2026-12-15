@@ -3,6 +3,7 @@ package com.bidguard.admin;
 import com.bidguard.admin.dto.KnowledgeDocReq;
 import com.bidguard.admin.dto.KnowledgeDocResp;
 import com.bidguard.common.Result;
+import com.bidguard.infra.annotation.AuditLog;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -32,16 +33,19 @@ public class KnowledgeController {
     }
 
     @PostMapping
+    @AuditLog(module = "知识库", action = "新增知识文档")
     public Result<KnowledgeDocResp> create(@Valid @RequestBody KnowledgeDocReq req) {
         return Result.ok(knowledgeService.create(req));
     }
 
     @PutMapping("/{id}")
+    @AuditLog(module = "知识库", action = "更新知识文档")
     public Result<KnowledgeDocResp> update(@PathVariable Long id, @Valid @RequestBody KnowledgeDocReq req) {
         return Result.ok(knowledgeService.update(id, req));
     }
 
     @DeleteMapping("/{id}")
+    @AuditLog(module = "知识库", action = "删除知识文档")
     public Result<Void> delete(@PathVariable Long id) {
         knowledgeService.delete(id);
         return Result.ok(null);
