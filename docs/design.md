@@ -75,14 +75,19 @@
 
 **Java 侧：Maven 多模块，4 个**
 
-| 模块 | 职责 | 依赖 |
-|---|---|---|
-| bidguard-common | Result / PageResp / 异常 / 常量 / HMAC 工具 | 无 |
-| bidguard-auth | 登录、JWT、Spring Security、用户 | common |
-| bidguard-ai | 调 Python 客户端（REST/SSE）、内部回调接收、报告下载 | common |
-| bidguard-business | 项目、文档、分片上传、审查任务、规则配置、SSE（启动模块） | common、auth、ai |
+| 模块 | 职责（做什么） | 对外提供 | 依赖 | 禁止（不做什么） |
+|---|---|---|---|---|
+| bidguard-common | 共享内核：统一返回、异常、分页 | `Result<T>`、`PageResp<T>`、`BizException` | 无 | 不依赖 Spring Web / DB / 任何业务模块 |
+| bidguard-auth | 认证与授权 | 登录接口、JWT 签发解析、`CurrentUser`、Security 过滤链、用户/角色 | common | 不碰项目/文档/审查业务 |
+| bidguard-ai | Java↔Python 边界 | `PythonAiClient`（解析/审查/检索/流式问答）、`HmacSigner`、内部回调接收 | common | 不写数据库、不做业务状态流转 |
+| bidguard-business | 业务与装配 | 项目、文档、分片上传、审查任务状态机、SSE、全局异常、启动类 | common、auth、ai | 不直接调 Python HTTP（统一走 ai 模块） |
 
-依赖方向：`business → auth → common`，`business → ai → common`；common 不依赖任何模块，避免循环依赖。
+模块规则：
+
+- 依赖只能向下：`business → auth/ai → common`，禁止反向依赖和横向依赖
+- 跨模块只调对方 Service/Client 接口，不直接访问对方 Mapper/Entity
+- common 不引入 Spring Web 依赖，保证可被任意模块复用
+- 每个模块有自己的测试：common（返回/异常）、auth（登录/鉴权）、ai（HMAC 签名）、business（接口集成）
 
 **Python 侧：LangGraph Agent，4 个**
 
@@ -93,7 +98,14 @@
 | chat_agent | RAG 混合检索 + 引用页码的问答 | 问题 → 回答 + 引用 |
 | report_agent | 汇总问题生成 Word 报告 | 问题清单 → .docx |
 
-公共层：`core/`（配置、LLM 工厂、HMAC）、`parser/`（PyMuPDF/docx/OCR）、`rules/`（6 条规则函数）、`rag/`（切分/embedding/检索/重排）。每个 Agent 是一个独立的 LangGraph StateGraph，可单独调用、单独测试。
+Agent 规则：
+
+- 每个 Agent 一张独立的 LangGraph StateGraph，输入输出用 Pydantic 模型约束
+- Agent 之间不直接调用，由 `worker.py` 按链路编排（解析 → 审查 → 回调）
+- Agent 无状态、不写库，结果通过回调交给 Java 落库
+- 公共能力（parser/rules/rag/tools）下沉到独立包，Agent 只做编排
+
+公共层：`core/`（配置、LLM 工厂、HMAC）、`parser/`（PyMuPDF/docx/OCR）、`rules/`（6 条规则函数）、`rag/`（切分/embedding/检索/重排）。
 
 ### 3.3 职责边界（谁管什么）
 

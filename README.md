@@ -24,14 +24,14 @@
 
 ### Java（Maven 多模块，4 个）
 
-| 模块 | 职责 |
-|---|---|
-| bidguard-common | Result / PageResp / 异常 / 常量 / HMAC 工具 |
-| bidguard-auth | 登录 / JWT / Spring Security / 用户 |
-| bidguard-ai | 调 Python 客户端（REST/SSE）/ 内部回调接收 / 报告下载 |
-| bidguard-business | 项目 / 文档 / 审查 / 对话（启动模块） |
+| 模块 | 职责 | 对外提供 | 禁止 |
+|---|---|---|---|
+| bidguard-common | 共享内核 | `Result<T>` / `PageResp<T>` / `BizException` | 不依赖 Web / DB / 业务模块 |
+| bidguard-auth | 认证授权 | 登录 / JWT / `CurrentUser` / Security 链 / 用户 | 不碰业务 |
+| bidguard-ai | Java↔Python 边界 | `PythonAiClient` / `HmacSigner` / 内部回调 | 不写库、不做状态流转 |
+| bidguard-business | 业务与装配 | 项目 / 文档 / 审查 / SSE / 全局异常 / 启动类 | 不直接调 Python（走 ai 模块） |
 
-依赖方向：`business → auth → common`，`business → ai → common`。
+依赖只能向下：`business → auth/ai → common`；跨模块只调 Service/Client 接口，不碰对方 Mapper/Entity。
 
 ### Python（LangGraph Agent，4 个）
 

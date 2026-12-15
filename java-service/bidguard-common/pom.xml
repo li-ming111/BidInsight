@@ -12,17 +12,9 @@
 
     <artifactId>bidguard-common</artifactId>
     <name>bidguard-common</name>
-    <description>通用：Result / PageResp / 异常 / 常量 / HMAC</description>
+    <description>共享内核：Result / PageResp / 异常（无 Web、无业务）</description>
 
     <dependencies>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security</artifactId>
-        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

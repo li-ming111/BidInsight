@@ -3,7 +3,7 @@ package com.bidguard.project;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.bidguard.common.BizException;
-import com.bidguard.common.CurrentUser;
+import com.bidguard.auth.CurrentUser;
 import com.bidguard.common.PageResp;
 import com.bidguard.project.dto.ProjectCreateReq;
 import com.bidguard.project.dto.ProjectResp;

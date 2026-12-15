@@ -3,7 +3,6 @@ package com.bidguard.auth;
 import com.bidguard.auth.dto.LoginReq;
 import com.bidguard.auth.dto.LoginResp;
 import com.bidguard.auth.dto.UserInfo;
-import com.bidguard.common.CurrentUser;
 import com.bidguard.common.Result;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
