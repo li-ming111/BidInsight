@@ -238,15 +238,21 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | POST | `/api/auth/login` | 登录拿 JWT |
 | POST | `/api/projects` | 创建项目 |
 | GET | `/api/projects` | 项目列表 |
+| GET | `/api/projects/{id}/stats` | 项目统计（任务/问题/严重度/规则分布） |
 | POST | `/api/projects/{id}/documents` | 分片上传（init/upload/complete） |
 | POST | `/api/projects/{id}/review` | 发起审查 |
+| GET | `/api/projects/{id}/review-tasks` | 项目审查任务历史 |
 | GET | `/api/review-tasks/{id}` | 任务状态 |
+| POST | `/api/review-tasks/{id}/retry` | 失败任务重试 |
 | GET | `/api/review-tasks/{id}/issues` | 问题清单 |
 | PUT | `/api/review-tasks/{id}/issues/{issueId}/review` | 问题复核（确认/误报，ADMIN/REVIEWER） |
 | GET | `/api/review-tasks/{id}/stream` | 审查进度（SSE） |
 | GET | `/api/review-tasks/{id}/report` | 下载 Word 报告 |
 | POST | `/api/chat/sessions` | 创建对话会话 |
 | POST | `/api/chat/stream` | 报告问答（SSE，自动落库问答消息） |
+| GET/PUT | `/api/admin/rules` | 规则配置（ADMIN） |
+| GET/POST/PUT/DELETE | `/api/admin/knowledge` | 知识库管理（ADMIN，自动同步 RAG 索引） |
+| GET/POST/PUT | `/api/admin/users` | 用户管理（ADMIN） |
 
 ### Python AI 模块
 
@@ -257,6 +263,7 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | POST | `/v1/retrieve` | 检索 |
 | POST | `/v1/chat/stream` | RAG 问答 |
 | POST | `/v1/report` | 生成 Word 报告 |
+| POST | `/v1/knowledge/sync` | 重建知识库索引 |
 | GET | `/health` | 健康检查 |
 
 ## 数据库（11 张表）

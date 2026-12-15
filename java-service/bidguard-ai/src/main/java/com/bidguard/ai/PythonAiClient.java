@@ -46,6 +46,10 @@ public class PythonAiClient {
         return postJson("/v1/retrieve", Map.of("query", query, "top_k", topK));
     }
 
+    public Mono<Map> syncKnowledge(List<Map<String, Object>> documents) {
+        return postJson("/v1/knowledge/sync", Map.of("documents", documents));
+    }
+
     public Mono<byte[]> report(Map<String, Object> payload) {
         byte[] body = serialize(payload);
         return webClient.post()

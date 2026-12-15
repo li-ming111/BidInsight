@@ -2,9 +2,11 @@ package com.bidguard.review;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.bidguard.ai.PythonAiClient;
 import com.bidguard.auth.CurrentUser;
 import com.bidguard.common.BizException;
+import com.bidguard.common.PageResp;
 import com.bidguard.config.RabbitMQConfig;
 import com.bidguard.document.DocumentService;
 import com.bidguard.document.entity.BidDocument;
@@ -97,22 +99,62 @@ public class ReviewService {
         task.setIssueCount(0);
         task.setFatalCount(0);
         taskMapper.insert(task);
+        sendReviewMessage(task, project, doc);
+        log.info("审查任务已创建: taskId={}, documentId={}", task.getId(), doc.getId());
+        return task.getId();
+    }
 
+    private void sendReviewMessage(ReviewTask task, BidProject project, BidDocument doc) {
         Map<String, Object> message = new HashMap<>();
         message.put("taskId", task.getId());
-        message.put("projectId", projectId);
+        message.put("projectId", project.getId());
         message.put("documentId", doc.getId());
         message.put("fileName", doc.getFileName());
         message.put("objectPath", doc.getFilePath());
         message.put("presignedUrl", presignedUrl(doc.getFilePath()));
         message.put("rules", enabledRules(project));
         rabbitTemplate.convertAndSend(RabbitMQConfig.REVIEW_EXCHANGE, RabbitMQConfig.REVIEW_ROUTING_KEY, message);
-        log.info("审查任务已创建: taskId={}, documentId={}", task.getId(), doc.getId());
-        return task.getId();
+    }
+
+    public Long retry(Long taskId) {
+        ReviewTask task = requireTask(taskId);
+        if (task.getStatus() == null || task.getStatus() != 4) {
+            throw BizException.conflict("仅失败的任务可以重试");
+        }
+        BidProject project = projectService.requireAccessible(task.getProjectId());
+        BidDocument doc = documentMapper.selectById(task.getDocumentId());
+        if (doc == null) {
+            throw BizException.notFound("文档不存在");
+        }
+        taskMapper.update(null, new LambdaUpdateWrapper<ReviewTask>()
+            .eq(ReviewTask::getId, taskId)
+            .set(ReviewTask::getStatus, 0)
+            .set(ReviewTask::getProgress, 0)
+            .set(ReviewTask::getErrorMessage, null)
+            .set(ReviewTask::getStartedAt, null)
+            .set(ReviewTask::getFinishedAt, null));
+        sendReviewMessage(task, project, doc);
+        log.info("审查任务已重试: taskId={}", taskId);
+        return taskId;
+    }
+
+    public PageResp<ReviewTaskResp> tasks(Long projectId, long page, long size) {
+        projectService.requireAccessible(projectId);
+        long safePage = Math.max(page, 1);
+        long safeSize = Math.min(Math.max(size, 1), 100);
+        Page<ReviewTask> p = taskMapper.selectPage(new Page<>(safePage, safeSize),
+            new LambdaQueryWrapper<ReviewTask>()
+                .eq(ReviewTask::getProjectId, projectId)
+                .orderByDesc(ReviewTask::getId));
+        List<ReviewTaskResp> records = p.getRecords().stream().map(this::toResp).toList();
+        return new PageResp<>(p.getTotal(), safePage, safeSize, records);
     }
 
     public ReviewTaskResp get(Long taskId) {
-        ReviewTask task = requireTask(taskId);
+        return toResp(requireTask(taskId));
+    }
+
+    private ReviewTaskResp toResp(ReviewTask task) {
         return new ReviewTaskResp(task.getId(), task.getProjectId(), task.getDocumentId(), task.getStatus(),
             task.getProgress(), task.getIssueCount(), task.getFatalCount(), task.getErrorMessage(),
             task.getStartedAt(), task.getFinishedAt(), task.getCreatedAt());

@@ -95,6 +95,26 @@ class RetrieveReq(BaseModel):
     top_k: int = 5
 
 
+class KnowledgeDoc(BaseModel):
+    id: int | None = None
+    title: str
+    content: str
+
+
+class KnowledgeDocChunkCount(BaseModel):
+    id: int | None = None
+    chunk_count: int
+
+
+class KnowledgeSyncReq(BaseModel):
+    documents: list[KnowledgeDoc] = Field(default_factory=list)
+
+
+class KnowledgeSyncResp(BaseModel):
+    chunk_count: int
+    documents: list[KnowledgeDocChunkCount] = Field(default_factory=list)
+
+
 class RetrievedDoc(BaseModel):
     content: str
     page_no: int | None = None

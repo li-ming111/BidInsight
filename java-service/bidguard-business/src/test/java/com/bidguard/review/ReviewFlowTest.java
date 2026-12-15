@@ -283,6 +283,63 @@ class ReviewFlowTest {
         assertTrue(issues.isEmpty(), "误报问题不应进入报告");
     }
 
+    @Test
+    void tasks_list_returns_project_tasks() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+
+        mvc.perform(get("/api/projects/" + projectId + "/review-tasks").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.total").value(1))
+            .andExpect(jsonPath("$.data.records[0].id").value(taskId));
+    }
+
+    @Test
+    void retry_resets_failed_task() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        String failed = "{\"task_id\":" + taskId + ",\"stage\":\"failed\",\"progress\":40,"
+            + "\"error_message\":\"解析失败\",\"issues\":[]}";
+        performCallback(taskId, failed).andExpect(status().isOk());
+
+        mvc.perform(post("/api/review-tasks/" + taskId + "/retry").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").value(taskId));
+
+        mvc.perform(get("/api/review-tasks/" + taskId).header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value(0))
+            .andExpect(jsonPath("$.data.progress").value(0));
+    }
+
+    @Test
+    void retry_rejects_unfinished_task() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+
+        mvc.perform(post("/api/review-tasks/" + taskId + "/retry").header("Authorization", "Bearer " + token))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
+    void stats_counts_issues() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/projects/" + projectId + "/stats").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.taskCount").value(1))
+            .andExpect(jsonPath("$.data.doneCount").value(1))
+            .andExpect(jsonPath("$.data.issueCount").value(1))
+            .andExpect(jsonPath("$.data.severityDistribution['1']").value(1))
+            .andExpect(jsonPath("$.data.ruleDistribution[0].ruleCode").value("PAGE_LIMIT"));
+    }
+
     private String doneCallback(long taskId) {
         return "{\"task_id\":" + taskId + ",\"stage\":\"done\",\"progress\":100,\"page_count\":120,"
             + "\"issues\":[{\"rule_code\":\"PAGE_LIMIT\",\"severity\":1,\"chapter\":null,\"page_no\":120,"

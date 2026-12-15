@@ -97,6 +97,21 @@ def retrieve(query: str, top_k: int = 5) -> list[RetrievedDoc]:
     return get_retriever().search(query, top_k)
 
 
+def set_knowledge(documents: list[tuple[int | None, str, str]]) -> list[tuple[int | None, int]]:
+    """以「内置法规文件 + 管理端推送文档」重建知识索引，返回每个文档的切片数。"""
+    global _retriever
+    chunks = _knowledge_chunks()
+    counts: list[tuple[int | None, int]] = []
+    for doc_id, title, content in documents:
+        pieces = split_text(content)
+        counts.append((doc_id, len(pieces)))
+        for piece in pieces:
+            chunks.append(Chunk(content=piece, chapter=title))
+    _retriever = HybridRetriever()
+    _retriever.add(chunks)
+    return counts
+
+
 def index_document(doc: ParseResult) -> int:
     chunks = split_by_chapter(doc)
     get_retriever().add(chunks)

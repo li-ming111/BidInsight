@@ -69,6 +69,20 @@ public record ProjectResp(
 
 返回 `Result<PageResp<ProjectResp>>`
 
+### GET /api/projects/{id}/stats
+
+```java
+public record ProjectStatsResp(
+    long taskCount,                        // 审查任务数
+    long doneCount,                        // 已完成任务数
+    long issueCount,                       // 问题总数
+    Map<Integer, Long> severityDistribution, // 严重度分布
+    List<RuleCount> ruleDistribution       // 规则命中分布
+) {
+    public record RuleCount(String ruleCode, long count) {}
+}
+```
+
 ---
 
 ## 三、文档（分片上传）
@@ -150,6 +164,14 @@ public record ReviewTaskResp(
 ) {}
 ```
 
+### GET /api/projects/{id}/review-tasks?page=1&size=10
+
+返回 `Result<PageResp<ReviewTaskResp>>`（项目下审查任务历史）
+
+### POST /api/review-tasks/{id}/retry
+
+仅 `status=4`（失败）的任务可重试：重置状态为 0 并重发 MQ，返回 `Result<Long>`（taskId）。
+
 ### GET /api/review-tasks/{id}/issues
 
 ```java
@@ -229,7 +251,76 @@ data: {"citations":[{"page_no":12,"chapter":"第三章 业绩","snippet":"..."}]
 
 ---
 
-## 六、Python AI 模块
+## 六、管理端（ADMIN）
+
+> 以下接口均要求 `ROLE_ADMIN`，非管理员返回 403。
+
+### 规则配置
+
+```java
+public record RuleConfigResp(
+    Long id,
+    String ruleCode,
+    String ruleName,
+    Integer ruleType,       // 1-页数 2-目录 3-业绩 4-混装 5-时间 6-签章
+    String configJson,
+    Integer severity,       // 1-致命 2-严重 3-一般
+    Integer enabled         // 1-启用 0-停用
+) {}
+
+public record RuleConfigUpdateReq(
+    @Min(1) @Max(3) Integer severity,   // 可空
+    String configJson,                  // 可空，必须合法 JSON
+    @Min(0) @Max(1) Integer enabled     // 可空
+) {}
+```
+
+- `GET /api/admin/rules` → `Result<List<RuleConfigResp>>`
+- `PUT /api/admin/rules/{id}` → `Result<RuleConfigResp>`
+
+### 知识库
+
+```java
+public record KnowledgeDocReq(
+    @NotBlank @Size(max = 255) String title,
+    @NotNull @Min(1) @Max(3) Integer docType,   // 1-法规 2-范本 3-规范
+    @NotBlank String content
+) {}
+
+public record KnowledgeDocResp(
+    Long id,
+    String title,
+    Integer docType,
+    Integer chunkCount,     // 切片数
+    Integer status,         // 0-待向量化 1-已向量化 2-失败
+    LocalDateTime createdAt
+) {}
+```
+
+- `GET /api/admin/knowledge` → `Result<List<KnowledgeDocResp>>`
+- `POST /api/admin/knowledge` → 创建并同步 RAG 索引
+- `PUT /api/admin/knowledge/{id}` → 更新并重新同步
+- `DELETE /api/admin/knowledge/{id}` → 删除并重新同步
+
+### 用户
+
+```java
+public record UserResp(Long id, String username, String nickname, String email,
+                       Integer status, List<String> roles, LocalDateTime createdAt) {}
+public record UserCreateReq(@NotBlank String username, @NotBlank @Size(min = 6, max = 64) String password,
+                            String nickname, String email, List<String> roles) {}
+public record UserStatusReq(@NotNull @Min(0) @Max(1) Integer status) {}
+public record UserPasswordReq(@NotBlank @Size(min = 6, max = 64) String password) {}
+```
+
+- `GET /api/admin/users?page=1&size=10&keyword=` → `Result<PageResp<UserResp>>`
+- `POST /api/admin/users` → 创建（roles 缺省 `USER`）
+- `PUT /api/admin/users/{id}/status` → 启停（不能禁用当前登录账号）
+- `PUT /api/admin/users/{id}/password` → 重置密码
+
+---
+
+## 七、Python AI 模块
 
 ### POST /v1/parse
 
@@ -310,7 +401,27 @@ SSE 事件格式同 Java 侧（`context` / `answer` / `done`）。
 
 ---
 
-## 七、内部鉴权
+### POST /v1/knowledge/sync
+
+```python
+class KnowledgeDoc(BaseModel):
+    id: int | None = None
+    title: str
+    content: str
+
+class KnowledgeSyncReq(BaseModel):
+    documents: list[KnowledgeDoc] = []
+
+class KnowledgeSyncResp(BaseModel):
+    chunk_count: int                                  # 总切片数
+    documents: list[KnowledgeDocChunkCount] = []     # 每个文档的切片数
+```
+
+Java 在知识库增删改后与启动时推送全量文档，Python 以「内置法规文件 + 推送文档」重建内存索引。
+
+---
+
+## 八、内部鉴权
 
 Java 调 Python 时：
 

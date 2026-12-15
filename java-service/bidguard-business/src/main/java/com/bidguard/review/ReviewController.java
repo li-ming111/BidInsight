@@ -1,5 +1,6 @@
 package com.bidguard.review;
 
+import com.bidguard.common.PageResp;
 import com.bidguard.common.Result;
 import com.bidguard.review.dto.ReviewIssueResp;
 import com.bidguard.review.dto.ReviewIssueReviewReq;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -39,6 +41,18 @@ public class ReviewController {
     @PostMapping("/projects/{projectId}/review")
     public Result<Long> start(@PathVariable Long projectId, @Valid @RequestBody ReviewStartReq req) {
         return Result.ok(reviewService.start(projectId, req));
+    }
+
+    @GetMapping("/projects/{projectId}/review-tasks")
+    public Result<PageResp<ReviewTaskResp>> tasks(@PathVariable Long projectId,
+                                                  @RequestParam(defaultValue = "1") long page,
+                                                  @RequestParam(defaultValue = "10") long size) {
+        return Result.ok(reviewService.tasks(projectId, page, size));
+    }
+
+    @PostMapping("/review-tasks/{taskId}/retry")
+    public Result<Long> retry(@PathVariable Long taskId) {
+        return Result.ok(reviewService.retry(taskId));
     }
 
     @GetMapping("/review-tasks/{taskId}")
