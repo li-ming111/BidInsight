@@ -1,34 +1,11 @@
 package com.bidguard.common;
 
-import lombok.Data;
-
-@Data
-public class Result<T> {
-
-    private int code;
-    private String message;
-    private T data;
-
+public record Result<T>(int code, String message, T data) {
     public static <T> Result<T> ok(T data) {
-        Result<T> r = new Result<>();
-        r.code = ErrorCode.OK.getCode();
-        r.message = ErrorCode.OK.getMessage();
-        r.data = data;
-        return r;
+        return new Result<>(0, "success", data);
     }
 
-    public static <T> Result<T> ok() {
-        return ok(null);
-    }
-
-    public static <T> Result<T> fail(int code, String message) {
-        Result<T> r = new Result<>();
-        r.code = code;
-        r.message = message;
-        return r;
-    }
-
-    public static <T> Result<T> fail(ErrorCode errorCode) {
-        return fail(errorCode.getCode(), errorCode.getMessage());
+    public static <T> Result<T> fail(int code, String msg) {
+        return new Result<>(code, msg, null);
     }
 }

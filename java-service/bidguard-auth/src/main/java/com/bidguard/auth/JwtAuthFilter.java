@@ -1,5 +1,6 @@
 package com.bidguard.auth;
 
+import com.bidguard.common.LoginUser;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

@@ -1,5 +1,6 @@
 # Java
 java-service/target/
+java-service/*/target/
 *.class
 *.log
 

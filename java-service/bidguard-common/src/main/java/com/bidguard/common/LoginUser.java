@@ -1,4 +1,4 @@
-package com.bidguard.auth;
+package com.bidguard.common;
 
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
