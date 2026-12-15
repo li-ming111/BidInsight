@@ -23,3 +23,6 @@ demo-output/
 *.docx
 *.pdf
 !docs/**/*.pdf
+
+# 本地工具（minio 二进制等）
+tools/
