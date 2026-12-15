@@ -19,6 +19,80 @@
 | 消息队列 | RabbitMQ | |
 | 文档解析 | PyMuPDF / python-docx / PaddleOCR | |
 
+## 架构
+
+```mermaid
+flowchart LR
+    Client[客户端 / Swagger]
+
+    subgraph Java["Java 主服务 :8080（唯一写库方）"]
+        Auth[bidguard-auth<br/>登录 / JWT / 权限]
+        Biz[bidguard-business<br/>项目 / 文档 / 审查 / 对话]
+        AI[bidguard-ai<br/>PythonAiClient / HmacSigner]
+        Common[bidguard-common<br/>Result / BizException]
+    end
+
+    subgraph Py["Python AI 模块 :8000（无状态）"]
+        API[FastAPI 路由]
+        P[parse_agent]
+        R[review_agent<br/>6 条硬规则]
+        C[chat_agent<br/>RAG 混合检索]
+        Rep[report_agent]
+    end
+
+    Worker[审查 Worker<br/>RabbitMQ 消费者]
+    MySQL[(MySQL 8)]
+    Redis[(Redis 7)]
+    MinIO[(MinIO)]
+    MQ[[RabbitMQ]]
+
+    Client --> Auth
+    Client --> Biz
+    Biz --> AI
+    AI -- "HMAC 内部调用" --> API
+    Biz -- "审查消息（含规则配置）" --> MQ
+    MQ --> Worker
+    Worker --> P
+    Worker --> R
+    Worker -- "HMAC 回调（状态/问题）" --> Biz
+    API --> C
+    API --> Rep
+    Biz --> MySQL
+    Biz --> Redis
+    Biz --> MinIO
+```
+
+核心链路时序：
+
+```mermaid
+sequenceDiagram
+    participant U as 客户端
+    participant J as Java 服务
+    participant MQ as RabbitMQ
+    participant W as Python Worker
+    participant DB as MySQL
+    participant M as MinIO
+
+    U->>J: 分片上传（init / upload / complete）
+    J->>M: 合并分片
+    J->>DB: 保存文档
+    U->>J: POST /api/projects/{id}/review
+    J->>DB: 创建任务（status=0）
+    J->>MQ: 发送审查消息（规则来自 rule_config）
+    U->>J: 订阅 SSE /stream
+    MQ->>W: 消费消息
+    W->>M: 下载标书
+    W->>J: 回调 parsing / parsed
+    J-->>U: SSE progress
+    W->>W: 6 条硬规则 + 语义审查
+    W->>J: 回调 done + issues
+    J->>DB: 落库问题清单
+    J-->>U: SSE done
+    U->>J: GET /report 下载 Word
+    J->>W: /v1/report（HMAC）
+    W-->>J: docx 字节流
+```
+
 ## 模块拆分
 
 ### Java（Maven 多模块，4 个）
@@ -96,8 +170,10 @@ bidguard/
 │   │   └── worker.py                   # RabbitMQ 消费者
 │   └── tests/
 └── docs/
-    ├── design.md
-    └── api.md
+    ├── design.md                       # 设计文档
+    ├── api.md                          # 接口契约
+    ├── demo.md                         # 演示指南
+    └── interview.md                    # 项目讲解稿（面试用）
 ```
 
 ## 快速开始
