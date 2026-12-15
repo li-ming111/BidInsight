@@ -130,6 +130,10 @@ CREATE TABLE review_issue (
     content       TEXT         COMMENT '问题描述',
     suggestion    TEXT         COMMENT '修改建议',
     legal_basis   VARCHAR(500) DEFAULT NULL COMMENT '法规依据',
+    review_status TINYINT      NOT NULL DEFAULT 0 COMMENT '0-待复核 1-已确认 2-误报',
+    review_remark VARCHAR(500) DEFAULT NULL COMMENT '复核意见',
+    reviewed_by   BIGINT       DEFAULT NULL COMMENT '复核人ID',
+    reviewed_at   DATETIME     DEFAULT NULL COMMENT '复核时间',
     created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_task_id (task_id),
@@ -210,10 +214,17 @@ CREATE TABLE chat_message (
 INSERT INTO sys_user (username, password, nickname, email, status)
 VALUES ('admin', '$2a$10$nIz0Q941/Mxhcd7Czo1vTeBySgjE8/eWq/S0jAfjVUCKyhhVhAMci', '管理员', 'admin@bidguard.local', 1);
 
-INSERT INTO sys_role (role_code, role_name) VALUES ('ADMIN', '管理员'), ('USER', '普通用户');
+-- 审查专家 reviewer / reviewer123
+INSERT INTO sys_user (username, password, nickname, email, status)
+VALUES ('reviewer', '$2b$10$P2rhdfkJWUoiFpQsaVVoue8PfVXcWAVwupm/d7zvGmRNWpE/1kBTq', '审查专家', 'reviewer@bidguard.local', 1);
+
+INSERT INTO sys_role (role_code, role_name) VALUES ('ADMIN', '管理员'), ('USER', '普通用户'), ('REVIEWER', '审查专家');
 
 INSERT INTO sys_user_role (user_id, role_id)
 SELECT u.id, r.id FROM sys_user u, sys_role r WHERE u.username = 'admin' AND r.role_code = 'ADMIN';
+
+INSERT INTO sys_user_role (user_id, role_id)
+SELECT u.id, r.id FROM sys_user u, sys_role r WHERE u.username = 'reviewer' AND r.role_code = 'REVIEWER';
 
 -- 废标红线规则（6 类）
 INSERT INTO rule_config (rule_code, rule_name, rule_type, config_json, severity, enabled) VALUES

@@ -1,7 +1,9 @@
 package com.bidguard.review;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.bidguard.ai.PythonAiClient;
+import com.bidguard.auth.CurrentUser;
 import com.bidguard.common.BizException;
 import com.bidguard.config.RabbitMQConfig;
 import com.bidguard.document.DocumentService;
@@ -11,6 +13,7 @@ import com.bidguard.project.ProjectService;
 import com.bidguard.project.entity.BidProject;
 import com.bidguard.review.dto.InternalCallbackReq;
 import com.bidguard.review.dto.ReviewIssueResp;
+import com.bidguard.review.dto.ReviewIssueReviewReq;
 import com.bidguard.review.dto.ReviewStartReq;
 import com.bidguard.review.dto.ReviewTaskResp;
 import com.bidguard.review.entity.ReviewIssue;
@@ -122,9 +125,32 @@ public class ReviewService {
                 .orderByAsc(ReviewIssue::getSeverity)
                 .orderByAsc(ReviewIssue::getPageNo))
             .stream()
-            .map(i -> new ReviewIssueResp(i.getId(), i.getRuleCode(), i.getSeverity(), i.getChapter(),
-                i.getPageNo(), i.getContent(), i.getSuggestion(), i.getLegalBasis()))
+            .map(this::toResp)
             .toList();
+    }
+
+    public ReviewIssueResp reviewIssue(Long taskId, Long issueId, ReviewIssueReviewReq req) {
+        ReviewTask task = requireTask(taskId);
+        if (task.getStatus() == null || task.getStatus() != 3) {
+            throw BizException.conflict("审查尚未完成，无法复核");
+        }
+        ReviewIssue issue = issueMapper.selectById(issueId);
+        if (issue == null || !taskId.equals(issue.getTaskId())) {
+            throw BizException.notFound("问题不存在");
+        }
+        issueMapper.update(null, new LambdaUpdateWrapper<ReviewIssue>()
+            .eq(ReviewIssue::getId, issueId)
+            .set(ReviewIssue::getReviewStatus, req.status())
+            .set(ReviewIssue::getReviewRemark, req.remark())
+            .set(ReviewIssue::getReviewedBy, CurrentUser.id())
+            .set(ReviewIssue::getReviewedAt, LocalDateTime.now()));
+        return toResp(issueMapper.selectById(issueId));
+    }
+
+    private ReviewIssueResp toResp(ReviewIssue i) {
+        return new ReviewIssueResp(i.getId(), i.getRuleCode(), i.getSeverity(), i.getChapter(),
+            i.getPageNo(), i.getContent(), i.getSuggestion(), i.getLegalBasis(),
+            i.getReviewStatus(), i.getReviewRemark(), i.getReviewedAt());
     }
 
     public ReviewReport report(Long taskId) {
@@ -138,7 +164,9 @@ public class ReviewService {
         payload.put("task_id", taskId);
         payload.put("project_name", project.getProjectName());
         payload.put("file_name", doc == null ? null : doc.getFileName());
-        payload.put("issues", issues(taskId).stream().map(i -> {
+        payload.put("issues", issues(taskId).stream()
+            .filter(i -> i.reviewStatus() == null || i.reviewStatus() != 2)
+            .map(i -> {
             Map<String, Object> item = new HashMap<>();
             item.put("rule_code", i.ruleCode());
             item.put("severity", i.severity());

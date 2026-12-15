@@ -161,9 +161,25 @@ public record ReviewIssueResp(
     Integer pageNo,
     String content,
     String suggestion,
-    String legalBasis
+    String legalBasis,
+    Integer reviewStatus,    // 0-待复核 1-已确认 2-误报
+    String reviewRemark,
+    LocalDateTime reviewedAt
 ) {}
 ```
+
+### PUT /api/review-tasks/{taskId}/issues/{issueId}/review
+
+仅 `ADMIN` / `REVIEWER` 角色可调用；任务必须已完成（status=3）。
+
+```java
+public record ReviewIssueReviewReq(
+    @NotNull @Min(1) @Max(2) Integer status,   // 1-已确认 2-误报
+    @Size(max = 500) String remark             // 复核意见
+) {}
+```
+
+返回 `Result<ReviewIssueResp>`。导出 Word 报告时自动排除「误报」问题。
 
 ### GET /api/review-tasks/{id}/report
 

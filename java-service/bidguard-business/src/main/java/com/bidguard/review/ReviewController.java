@@ -2,6 +2,7 @@ package com.bidguard.review;
 
 import com.bidguard.common.Result;
 import com.bidguard.review.dto.ReviewIssueResp;
+import com.bidguard.review.dto.ReviewIssueReviewReq;
 import com.bidguard.review.dto.ReviewStartReq;
 import com.bidguard.review.dto.ReviewTaskResp;
 import jakarta.validation.Valid;
@@ -13,6 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -47,6 +49,13 @@ public class ReviewController {
     @GetMapping("/review-tasks/{taskId}/issues")
     public Result<List<ReviewIssueResp>> issues(@PathVariable Long taskId) {
         return Result.ok(reviewService.issues(taskId));
+    }
+
+    @PutMapping("/review-tasks/{taskId}/issues/{issueId}/review")
+    @PreAuthorize("hasAnyRole('ADMIN','REVIEWER')")
+    public Result<ReviewIssueResp> reviewIssue(@PathVariable Long taskId, @PathVariable Long issueId,
+                                               @Valid @RequestBody ReviewIssueReviewReq req) {
+        return Result.ok(reviewService.reviewIssue(taskId, issueId, req));
     }
 
     @GetMapping(value = "/review-tasks/{taskId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

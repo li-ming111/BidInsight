@@ -184,7 +184,7 @@ bidguard/
 mysql -uroot -p < sql/schema.sql
 ```
 
-默认账号：`admin / admin123`
+默认账号：`admin / admin123`（管理员）、`reviewer / reviewer123`（审查专家，可复核问题）
 
 ### 2. 启动基础设施
 
@@ -242,6 +242,7 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | POST | `/api/projects/{id}/review` | 发起审查 |
 | GET | `/api/review-tasks/{id}` | 任务状态 |
 | GET | `/api/review-tasks/{id}/issues` | 问题清单 |
+| PUT | `/api/review-tasks/{id}/issues/{issueId}/review` | 问题复核（确认/误报，ADMIN/REVIEWER） |
 | GET | `/api/review-tasks/{id}/stream` | 审查进度（SSE） |
 | GET | `/api/review-tasks/{id}/report` | 下载 Word 报告 |
 | POST | `/api/chat/sessions` | 创建对话会话 |

@@ -82,6 +82,12 @@ for issue in data:
     print(f\"  [{names[issue['severity']]}] {issue['ruleCode']} 第 {issue['pageNo']} 页 - {issue['content']}\")
 "
 
+echo "==> 复核问题（第一条标记为误报）"
+ISSUE_ID=$(curl -sf "$BASE/api/review-tasks/$TASK_ID/issues" -H "Authorization: Bearer $TOKEN" | jget "['data'][0]['id']")
+REVIEW_STATUS=$(curl -sf -X PUT "$BASE/api/review-tasks/$TASK_ID/issues/$ISSUE_ID/review" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"status":2}' | jget "['data']['reviewStatus']")
+echo "    issueId=$ISSUE_ID reviewStatus=$REVIEW_STATUS（报告将排除误报）"
+
 echo "==> 下载 Word 报告"
 curl -sf "$BASE/api/review-tasks/$TASK_ID/report" -H "Authorization: Bearer $TOKEN" -o "$TMP/report.docx"
 "$PY" - "$TMP/report.docx" <<'PYEOF'

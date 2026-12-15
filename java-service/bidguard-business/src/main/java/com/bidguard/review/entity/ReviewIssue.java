@@ -20,5 +20,9 @@ public class ReviewIssue {
     private String content;
     private String suggestion;
     private String legalBasis;
+    private Integer reviewStatus;
+    private String reviewRemark;
+    private Long reviewedBy;
+    private LocalDateTime reviewedAt;
     private LocalDateTime createdAt;
 }

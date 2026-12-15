@@ -7,6 +7,7 @@ import com.bidguard.document.mapper.DocumentMapper;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,12 +18,17 @@ import org.springframework.test.web.servlet.ResultActions;
 import reactor.core.publisher.Mono;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -46,10 +52,15 @@ class ReviewFlowTest {
 
     @BeforeEach
     void login() throws Exception {
+        token = login("admin", "admin123");
+    }
+
+    private String login(String username, String password) throws Exception {
         String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
+            .andExpect(status().isOk())
             .andReturn().getResponse().getContentAsString();
-        token = JsonPath.read(body, "$.data.token");
+        return JsonPath.read(body, "$.data.token");
     }
 
     @Test
@@ -163,6 +174,127 @@ class ReviewFlowTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"task_id\":" + taskId + ",\"stage\":\"done\",\"progress\":100,\"issues\":[]}"))
             .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void review_issue_marks_status() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+        long issueId = firstIssueId(taskId);
+
+        mvc.perform(put("/api/review-tasks/" + taskId + "/issues/" + issueId + "/review")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":2,\"remark\":\"页码误判\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reviewStatus").value(2))
+            .andExpect(jsonPath("$.data.reviewRemark").value("页码误判"))
+            .andExpect(jsonPath("$.data.reviewedAt").isNotEmpty());
+
+        mvc.perform(get("/api/review-tasks/" + taskId + "/issues").header("Authorization", "Bearer " + token))
+            .andExpect(jsonPath("$.data[0].reviewStatus").value(2));
+    }
+
+    @Test
+    void reviewer_role_can_review_issue() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+        long issueId = firstIssueId(taskId);
+        String reviewerToken = login("reviewer", "reviewer123");
+
+        mvc.perform(put("/api/review-tasks/" + taskId + "/issues/" + issueId + "/review")
+                .header("Authorization", "Bearer " + reviewerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":1}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reviewStatus").value(1));
+    }
+
+    @Test
+    void review_issue_rejects_invalid_status() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+        long issueId = firstIssueId(taskId);
+
+        mvc.perform(put("/api/review-tasks/" + taskId + "/issues/" + issueId + "/review")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":3}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void review_issue_rejects_unfinished_task() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+
+        mvc.perform(put("/api/review-tasks/" + taskId + "/issues/1/review")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":1}"))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
+    void review_issue_rejects_unknown_issue() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+
+        mvc.perform(put("/api/review-tasks/" + taskId + "/issues/999999/review")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":1}"))
+            .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void report_excludes_false_positive() throws Exception {
+        long projectId = createProject();
+        long documentId = createDocument(projectId);
+        long taskId = startReview(projectId, documentId);
+        performCallback(taskId, doneCallback(taskId)).andExpect(status().isOk());
+        long issueId = firstIssueId(taskId);
+
+        mvc.perform(put("/api/review-tasks/" + taskId + "/issues/" + issueId + "/review")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":2}"))
+            .andExpect(status().isOk());
+
+        ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+        when(pythonAiClient.report(anyMap()))
+            .thenReturn(Mono.just("fake-docx".getBytes(StandardCharsets.UTF_8)));
+
+        mvc.perform(get("/api/review-tasks/" + taskId + "/report").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk());
+
+        verify(pythonAiClient).report(captor.capture());
+        List<Object> issues = (List<Object>) captor.getValue().get("issues");
+        assertTrue(issues.isEmpty(), "误报问题不应进入报告");
+    }
+
+    private String doneCallback(long taskId) {
+        return "{\"task_id\":" + taskId + ",\"stage\":\"done\",\"progress\":100,\"page_count\":120,"
+            + "\"issues\":[{\"rule_code\":\"PAGE_LIMIT\",\"severity\":1,\"chapter\":null,\"page_no\":120,"
+            + "\"content\":\"页数超限\",\"suggestion\":\"压缩\",\"legal_basis\":null}]}";
+    }
+
+    private long firstIssueId(long taskId) throws Exception {
+        String body = mvc.perform(get("/api/review-tasks/" + taskId + "/issues")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.data[0].id")).longValue();
     }
 
     private long createProject() throws Exception {
