@@ -1,0 +1,80 @@
+package com.bidguard.chat;
+
+import com.bidguard.document.entity.BidDocument;
+import com.bidguard.document.mapper.DocumentMapper;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.UUID;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class ChatSseTest {
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    DocumentMapper documentMapper;
+
+    String token;
+
+    @BeforeEach
+    void login() throws Exception {
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+            .andReturn().getResponse().getContentAsString();
+        token = JsonPath.read(body, "$.data.token");
+    }
+
+    @Test
+    void chat_stream_returns_sse() throws Exception {
+        mvc.perform(post("/api/chat/stream").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sessionId\":1,\"question\":\"第3章为什么不合格\"}"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
+    }
+
+    @Test
+    void review_progress_stream_returns_sse() throws Exception {
+        String projectBody = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"projectName\":\"进度推送项目\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        long projectId = ((Number) JsonPath.read(projectBody, "$.data.id")).longValue();
+
+        BidDocument doc = new BidDocument();
+        doc.setProjectId(projectId);
+        doc.setFileName("投标文件.pdf");
+        doc.setFilePath("projects/" + projectId + "/demo.pdf");
+        doc.setFileHash((UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", ""));
+        doc.setFileSize(1024L);
+        doc.setVersion(1);
+        doc.setParseStatus(0);
+        documentMapper.insert(doc);
+
+        String taskBody = mvc.perform(post("/api/projects/" + projectId + "/review")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"documentId\":" + doc.getId() + "}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        long taskId = ((Number) JsonPath.read(taskBody, "$.data")).longValue();
+
+        mvc.perform(get("/api/review-tasks/" + taskId + "/stream").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
+    }
+}

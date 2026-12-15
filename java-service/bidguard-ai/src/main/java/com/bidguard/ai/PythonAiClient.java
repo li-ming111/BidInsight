@@ -6,15 +6,20 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 
 @Component
 public class PythonAiClient {
 
     private final WebClient webClient;
+    private final HmacSigner hmacSigner;
 
-    public PythonAiClient(WebClient.Builder builder, AiProperties properties) {
+    public PythonAiClient(WebClient.Builder builder, AiProperties properties, HmacSigner hmacSigner) {
         this.webClient = builder.baseUrl(properties.getPythonBaseUrl()).build();
+        this.hmacSigner = hmacSigner;
     }
 
     public Mono<Map> parse(String objectPath) {
@@ -29,11 +34,16 @@ public class PythonAiClient {
         return post("/v1/retrieve", Map.of("query", query, "topK", topK));
     }
 
-    public Flux<String> chatStream(Map<String, Object> payload) {
+    public Flux<String> chatStream(String jsonBody) {
+        byte[] body = jsonBody.getBytes(StandardCharsets.UTF_8);
+        long timestamp = Instant.now().getEpochSecond();
         return webClient.post()
             .uri("/v1/chat/stream")
             .contentType(MediaType.APPLICATION_JSON)
-            .bodyValue(payload)
+            .header("X-Internal-Token", hmacSigner.sign(body, timestamp))
+            .header("X-Timestamp", String.valueOf(timestamp))
+            .header("X-Trace-Id", UUID.randomUUID().toString())
+            .bodyValue(body)
             .retrieve()
             .bodyToFlux(String.class);
     }

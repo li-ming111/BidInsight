@@ -22,17 +22,23 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
 public class ReviewService {
     private static final List<Integer> RUNNING_STATUS = List.of(0, 1, 2);
+    private static final long SSE_TIMEOUT_MILLIS = 300_000L;
+
+    private final Map<Long, SseEmitter> emitters = new ConcurrentHashMap<>();
 
     private final ReviewTaskMapper taskMapper;
     private final ReviewIssueMapper issueMapper;
@@ -157,6 +163,46 @@ public class ReviewService {
             update.setFinishedAt(LocalDateTime.now());
         }
         taskMapper.updateById(update);
+        notifyProgress(update);
+    }
+
+    public SseEmitter subscribe(Long taskId) {
+        requireTask(taskId);
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
+        emitters.put(taskId, emitter);
+        emitter.onCompletion(() -> emitters.remove(taskId));
+        emitter.onTimeout(() -> emitters.remove(taskId));
+        try {
+            emitter.send(SseEmitter.event().name("progress").data(progressPayload(requireTask(taskId))));
+        } catch (IOException e) {
+            emitters.remove(taskId);
+        }
+        return emitter;
+    }
+
+    private void notifyProgress(ReviewTask task) {
+        SseEmitter emitter = emitters.get(task.getId());
+        if (emitter == null) {
+            return;
+        }
+        try {
+            emitter.send(SseEmitter.event().name("progress").data(progressPayload(task)));
+            if (task.getStatus() != null && task.getStatus() >= 3) {
+                emitter.send(SseEmitter.event().name("done").data("{}"));
+                emitter.complete();
+                emitters.remove(task.getId());
+            }
+        } catch (IOException e) {
+            emitters.remove(task.getId());
+        }
+    }
+
+    private Map<String, Object> progressPayload(ReviewTask task) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("taskId", task.getId());
+        payload.put("status", task.getStatus());
+        payload.put("progress", task.getProgress());
+        return payload;
     }
 
     private void syncDocument(Long documentId, Integer pageCount) {
