@@ -12,6 +12,11 @@ trap 'rm -rf "$TMP"' EXIT
 
 jget() { "$PY" -c "import sys,json;print(json.load(sys.stdin)$1)"; }
 
+if [ ! -f "$SAMPLE" ]; then
+  echo "==> 生成样例标书"
+  "$PY" "$ROOT/scripts/gen_sample.py"
+fi
+
 echo "==> 登录"
 TOKEN=$(curl -sf -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin123"}' | jget "['data']['token']")
