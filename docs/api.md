@@ -79,6 +79,7 @@ public record ProjectResp(
     String projectName,
     String tenderer,
     LocalDateTime bidDeadline,
+    String description,
     Integer status,          // 0-进行中 1-已完成 2-已归档
     LocalDateTime createdAt
 ) {}
@@ -87,6 +88,10 @@ public record ProjectResp(
 ### GET /api/projects?page=1&size=10
 
 返回 `Result<PageResp<ProjectResp>>`
+
+### GET /api/projects/{id}
+
+返回单个项目 `Result<ProjectResp>`（项目不存在或已删除时返回 404）。
 
 ### PUT /api/projects/{id}
 

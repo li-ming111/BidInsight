@@ -18,6 +18,7 @@
 | 对象存储 | MinIO | |
 | 消息队列 | RabbitMQ | |
 | 文档解析 | PyMuPDF / python-docx / PaddleOCR | |
+| 前端 | Vue 3 + Vue Router + Vite + TypeScript（手写 CSS） | 3.5 / 4.5 / 6.x / 5.7 |
 
 ## 架构
 
@@ -169,6 +170,17 @@ bidguard/
 │   │   ├── rag/                        # 切分 / embedding / 混合检索 / 重排
 │   │   └── worker.py                   # RabbitMQ 消费者
 │   └── tests/
+├── frontend/                           # Vue 3 + Vite + TypeScript 前端
+│   ├── package.json
+│   ├── vite.config.ts                  # /api 代理到 localhost:8080
+│   └── src/
+│       ├── main.ts / App.vue / router.ts / auth.ts
+│       ├── api/                        # http 封装 / SSE 解析 / 类型
+│       ├── components/                 # AppShell / Seal / UiDialog / UiPagination ...
+│       ├── views/                      # 登录 / 工作台 / 项目 / 审查任务 / 问答 / 通知
+│       │   └── admin/                  # 规则 / 知识库 / 用户 / 操作日志 / 登录与在线
+│       ├── styles/main.css             # 校样案卷设计变量与基础样式
+│       └── utils/format.ts
 └── docs/
     ├── design.md                       # 设计文档
     ├── api.md                          # 接口契约
@@ -218,9 +230,27 @@ cd java-service
 mvn spring-boot:run -pl bidguard-business -am
 ```
 
+若 `spring-boot:run` 在父模块报找不到启动类，可先打包再直接运行 jar：
+
+```bash
+cd java-service
+mvn -q -DskipTests package
+java -jar bidguard-business/target/bidguard-business-1.0.0.jar
+```
+
 Swagger: http://localhost:8080/swagger-ui.html
 
-### 5. 一键演示
+### 5. 启动前端
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173 ，/api 已代理到 8080
+```
+
+生产构建：`npm run build`（先执行 `vue-tsc --noEmit` 类型检查，产物在 `frontend/dist`）。
+
+### 6. 一键演示
 
 ```bash
 python scripts/gen_sample.py   # 生成样例标书 PDF
@@ -241,6 +271,7 @@ bash scripts/demo.sh           # 登录 → 建项目 → 上传 → 审查 → 
 | POST | `/api/auth/logout` | 登出（JWT 黑名单） |
 | POST | `/api/projects` | 创建项目（支持幂等键） |
 | GET | `/api/projects` | 项目列表 |
+| GET | `/api/projects/{id}` | 项目详情 |
 | PUT | `/api/projects/{id}` | 更新项目 |
 | PUT | `/api/projects/{id}/status` | 修改项目状态 |
 | DELETE | `/api/projects/{id}` | 删除项目（逻辑删除） |

@@ -7,6 +7,7 @@ public record ProjectResp(
     String projectName,
     String tenderer,
     LocalDateTime bidDeadline,
+    String description,
     Integer status,
     LocalDateTime createdAt
 ) {

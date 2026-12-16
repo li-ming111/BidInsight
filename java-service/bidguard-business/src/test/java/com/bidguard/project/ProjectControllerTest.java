@@ -112,6 +112,15 @@ class ProjectControllerTest {
             .andExpect(jsonPath("$.data.records[?(@.id == " + projectId + ")]").isEmpty());
     }
 
+    @Test
+    void get_project_detail_returns_project() throws Exception {
+        long projectId = createProject("详情项目");
+        mvc.perform(get("/api/projects/" + projectId).header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(projectId))
+            .andExpect(jsonPath("$.data.projectName").value("详情项目"));
+    }
+
     private long createProject(String name) throws Exception {
         String body = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)

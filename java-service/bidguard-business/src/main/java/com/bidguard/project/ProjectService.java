@@ -60,6 +60,10 @@ public class ProjectService {
         projectMapper.deleteById(projectId);
     }
 
+    public ProjectResp get(Long projectId) {
+        return toResp(requireAccessible(projectId));
+    }
+
     public PageResp<ProjectResp> list(long page, long size) {
         long safePage = Math.max(page, 1);
         long safeSize = Math.min(Math.max(size, 1), 100);
@@ -85,6 +89,6 @@ public class ProjectService {
 
     private ProjectResp toResp(BidProject p) {
         return new ProjectResp(p.getId(), p.getProjectName(), p.getTenderer(), p.getBidDeadline(),
-            p.getStatus(), p.getCreatedAt());
+            p.getDescription(), p.getStatus(), p.getCreatedAt());
     }
 }

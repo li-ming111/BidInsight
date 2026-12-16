@@ -25,5 +25,13 @@ demo-output/
 *.pdf
 !docs/**/*.pdf
 
+# 前端
+frontend/node_modules/
+frontend/dist/
+
+# 本地验证产物
+.verify/
+.run-*.log
+
 # 本地工具（minio 二进制等）
 tools/

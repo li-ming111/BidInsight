@@ -46,6 +46,11 @@ public class ProjectController {
         return Result.ok(projectService.list(page, size));
     }
 
+    @GetMapping("/{projectId}")
+    public Result<ProjectResp> get(@PathVariable Long projectId) {
+        return Result.ok(projectService.get(projectId));
+    }
+
     @PutMapping("/{projectId}")
     @AuditLog(module = "项目", action = "更新项目")
     public Result<ProjectResp> update(@PathVariable Long projectId, @Valid @RequestBody ProjectUpdateReq req) {
